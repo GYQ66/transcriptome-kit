@@ -119,7 +119,7 @@ Error in maxstat.test(...) : No cutpoint of sufficient size
 - 这就是所谓的 **optimally selected cutpoint 问题 / 择优偏倚**。
   在纯噪声数据上，只要候选切点足够多，也总能找到一组"看起来显著"的分组。
 
-### 3.2 实测（2026-09-18，`D:/phlp/tcgay预后/re.csv`，582 例 / 119 事件）
+### 3.2 实测（2026-09-18，示例临床表 `re.csv`，582 例 / 119 事件）
 
 | 基因 | 常规中位值分组 p | 最佳阈值 | 切分后**朴素** log-rank p | **maxstat 校正 p (Lau92)** |
 |---|---|---|---|---|
@@ -279,9 +279,9 @@ plot_class   / table_class  / guides_n     / theme_complete    -> 全部 一致
 
 | 文件 | 中位数 | 最大 | 实际单位 | 依据 |
 |---|---|---|---|---|
-| `tcgay预后/time.csv` | 730 | 4502 | day | TCGA 原始天数 |
-| `tcgay预后/risk.txt` | 1.87 | 12.3 | year | = 天数/365（612/365=1.6767，逐位吻合） |
-| `tcgay预后/re.csv` | 同上 | | year | 与 risk.txt 同队列 |
+| `time.csv` | 730 | 4502 | day | TCGA 原始天数 |
+| `risk.txt` | 1.87 | 12.3 | year | = 天数/365（612/365=1.6767，逐位吻合） |
+| `re.csv` | 同上 | | year | 与 risk.txt 同队列 |
 
 脚本的推断规则（`detect_time_unit()`，按最大值分档）：
 

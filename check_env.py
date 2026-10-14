@@ -49,12 +49,12 @@ CRAN_PKGS = [
     "ggplot2", "pheatmap", "ggrepel", "data.table", "RSpectra",
     "ggprism", "survival", "survminer", "ggpubr", "ragg",
     "igraph", "ggraph", "tidygraph", "graphlayouts", "svglite",
-    "VennDiagram", "png", "patchwork", "circlize", "devtools", "BiocManager",
+    "VennDiagram", "png", "patchwork", "circlize", "devtools", "BiocManager", "WGCNA",
 ]
 BIOC_PKGS = [
-    "GEOquery", "limma", "Biobase", "sva",
+    "GEOquery", "limma", "Biobase", "sva", "DESeq2", "AnnotationDbi",
     "clusterProfiler", "enrichplot", "DOSE", "fgsea",
-    "org.Hs.eg.db", "ComplexHeatmap",
+    "org.Hs.eg.db", "org.Mm.eg.db", "ComplexHeatmap", "impute", "preprocessCore", "GO.db",
 ]
 
 

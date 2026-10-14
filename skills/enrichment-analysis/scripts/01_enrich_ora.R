@@ -10,8 +10,8 @@
 ##      再用 `sig` 列标出是否通过 pvalue/p.adjust/qvalue 三道阈值。
 ##      好处：出图时想放宽/收紧阈值不用重跑（KEGG 每次跑都要联网下载）。
 ##   2. 默认穷尽 GO 的 BP/CC/MF（ont="ALL"），并额外提供 MSigDB 自定义集合。
-##   3. 默认背景集 = clusterProfiler 默认（与参考代码一致）；
-##      --universe=deg 可改用"所有被检验的基因"作背景（更严格，推荐发文章用）。
+##   3. 独立基因列表默认背景集 = clusterProfiler 默认；GEO 交接默认用 _all.csv
+##      中全部被检验基因作背景。--universe 可显式覆盖此选择。
 ## ===========================================================================
 
 t0 <- Sys.time()
@@ -75,7 +75,7 @@ USAGE <- '
   --gmt_sets=            例如 H,C2 或 KEGG,GOBP（需 --gmt_dir 或默认目录里有 *.gmt）
   --gmt=                直接指定 .gmt 文件（逗号分隔）
   --gmt_dir=            GMT 所在目录
-  --universe=none        none（clusterProfiler 默认，与参考代码一致）| deg（用所有被检验基因）
+  --universe=none        none（clusterProfiler 默认）| deg（输入表全部基因）；GEO 模式默认用 _all.csv 背景
   --min_gs=10 --max_gs=500   基因集大小范围
   --pvalue=0.05 --padj=0.05 --qvalue=0.05   sig 列的判定口径（富集本身用 cutoff=1 算）
 
@@ -149,7 +149,10 @@ ont      <- toupper(oa(opt, "ont", "ALL"))
 kegg_mode<- tolower(oa(opt, "kegg", "auto"))
 ora_p    <- oa_num(opt, "ora_p", 0.05)
 ora_logfc<- oa_num(opt, "ora_logfc", 0)
-universe_mode <- tolower(oa(opt, "universe", "none"))
+universe_arg <- oa(opt, "universe", NULL)
+universe_mode <- if (is.null(universe_arg) && geo_mode && !is.null(geo$all)) "geo_all" else
+  if (is.null(universe_arg) || tolower(universe_arg) == "none") "none" else
+    if (tolower(universe_arg) == "deg") "deg" else universe_arg
 min_gs   <- oa_num(opt, "min_gs", 10)
 max_gs   <- oa_num(opt, "max_gs", 500)
 sig_p    <- oa_num(opt, "pvalue", 0.05)
@@ -327,12 +330,27 @@ if (!is.null(deg_path)) {
   }
   ## 背景集
   universe <- NULL
-  if (universe_mode == "deg") {
+  if (universe_mode == "geo_all") {
+    if (is.null(geo$all) || !file.exists(geo$all)) stop("GEO all-tested results are required for the default RNA-seq ORA background", call. = FALSE)
+    udat <- read_table_robust(geo$all, "ORA 背景表")
+    u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
+    if (is.na(u_gene_col)) stop("无法从 GEO all.csv 中识别背景基因列", call. = FALSE)
+    universe <- unique(as.character(udat[[u_gene_col]]))
+    universe <- universe[!is.na(universe) & nzchar(universe)]
+    note("[背景集] GEO 分析默认使用所有被检验基因：", length(universe), " 个")
+  } else if (universe_mode == "deg") {
     universe <- genes_all
     note("[背景集] --universe=deg：使用输入表里全部 ", length(universe), " 个基因作背景")
   } else if (universe_mode != "none") {
     if (file.exists(universe_mode)) {
-      universe <- unique(trimws(readLines(universe_mode, warn = FALSE)))
+      if (grepl("\\.(csv|tsv)$", universe_mode, ignore.case = TRUE)) {
+        udat <- read_table_robust(universe_mode, "ORA 背景表")
+        u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
+        if (is.na(u_gene_col)) stop("无法从背景表识别基因列", call. = FALSE)
+        universe <- unique(trimws(as.character(udat[[u_gene_col]])))
+      } else {
+        universe <- unique(trimws(readLines(universe_mode, warn = FALSE)))
+      }
       universe <- universe[nzchar(universe)]
       note("[背景集] 来自文件 ", universe_mode, "：", length(universe), " 个基因")
     } else {
@@ -399,7 +417,7 @@ run_go <- function(entrez) {
                               ont = ont, pAdjustMethod = "BH",
                               pvalueCutoff = 1, qvalueCutoff = 1,
                               minGSSize = min_gs, maxGSSize = max_gs,
-                              universe = if (is.null(universe)) NULL else universe,
+                              universe = if (is.null(universe_entrez)) NULL else universe_entrez,
                               readable = FALSE),
     silent = TRUE))
 }
@@ -409,6 +427,7 @@ run_kegg_online <- function(entrez) {
     clusterProfiler::enrichKEGG(gene = entrez, organism = sp$kegg, keyType = "kegg",
                                 pAdjustMethod = "BH", pvalueCutoff = 1, qvalueCutoff = 1,
                                 minGSSize = min_gs, maxGSSize = max_gs,
+                                universe = if (is.null(universe_entrez)) NULL else universe_entrez,
                                 use_internal_data = FALSE),
     silent = TRUE))
 }
@@ -446,6 +465,8 @@ ensure_kegg_gmt <- function() {
 ## ---- 主循环 ---------------------------------------------------------------
 all_res <- list()
 summary_rows <- list()
+universe_raw <- universe
+universe_entrez <- if (is.null(universe_raw)) NULL else to_entrez(universe_raw, "ORA 背景")$entrez
 
 for (nm in names(sets)) {
   genes <- sets[[nm]]
@@ -528,7 +549,9 @@ for (nm in names(sets)) {
         ## 只保留 GMT 里出现过的，避免 enricher 报 "None of the genes are in the gene sets"
         g_u <- intersect(g_u, unique(kg$gene))
         if (length(g_u)) {
-          e2 <- run_enricher(g_u, kg, NULL)
+          g_uni <- if (is.null(universe_raw)) NULL else if (kind == "symbol")
+            intersect(universe_raw, unique(kg$gene)) else intersect(universe_entrez, unique(kg$gene))
+          e2 <- run_enricher(g_u, kg, g_uni)
           if (!inherits(e2, "try-error") && !is.null(e2)) {
             d <- mark_sig(order_cols(as_result_df(e2, "KEGG")), sig_p, sig_padj, sig_q)
             d$collection <- "KEGG"
@@ -569,7 +592,9 @@ for (nm in names(sets)) {
     note(sprintf("GMT：输入基因按 %s 解释，其中 %d / %d 出现在集合里",
                  kind, length(g_u), length(genes_symbol)))
     if (length(g_u)) {
-      e3 <- run_enricher(g_u, t2g, NULL)
+      g_uni <- if (is.null(universe_raw)) NULL else if (gmt_id_kind(t2g, genes_symbol, entrez) == "symbol")
+        intersect(universe_raw, unique(t2g$gene)) else intersect(universe_entrez, unique(t2g$gene))
+      e3 <- run_enricher(g_u, t2g, g_uni)
       if (!inherits(e3, "try-error") && !is.null(e3)) {
         d <- mark_sig(order_cols(as_result_df(e3, NULL)), sig_p, sig_padj, sig_q)
         coll_map <- t2g[!duplicated(t2g$term), c("term", "collection")]

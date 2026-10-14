@@ -12,6 +12,7 @@
 set -uo pipefail
 
 SELF="${BASH_SOURCE[0]:-$0}"
+SELF="${SELF//\\//}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR="." ;; esac
 SCRIPT_DIR="$(cd "$SELF_DIR" && pwd -P)"
 # shellcheck disable=SC1091
@@ -19,7 +20,7 @@ _TOOLKIT_SCRIPTS_DIR="$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../_lib_r_env.sh"
 
 TOOLKIT_PATH_KEYS=" matrix soft datadir outdir dir annot expr group_file clinical geo_dir geo_prefix geo_manifest orgdb_sqlite extra_inputs "
-TOOLKIT_PATH_LIST_KEYS=" matrices softs clinical_files extra_inputs "
+TOOLKIT_PATH_LIST_KEYS=" inputs matrices softs clinical_files extra_inputs "
 export TOOLKIT_PATH_KEYS TOOLKIT_PATH_LIST_KEYS
 
 # 把 scripts 目录告诉 R 端（R 脚本靠它找公共库）

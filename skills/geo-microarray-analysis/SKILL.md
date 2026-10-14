@@ -67,7 +67,7 @@ agent_created: true
    ```
 
    Windows 中文用户名会把 `TMP/TEMP` 编码搞坏，R 启动时据此建立的 `tempdir()`
-   是坏路径，症状是 `Failed to create directory ... C:/Users/i+i:`。
+   是坏路径，症状是 `Failed to create directory ... C:/Users/<乱码用户名>`。
    `tempdir()` 在 R 启动时就固定，**脚本内部改不掉，只能在启动前设好**。
 
    **同样必须在启动前处理的还有 locale。** 若环境带着 `LC_ALL=C.UTF-8`，
@@ -103,7 +103,9 @@ agent_created: true
    CWD），`--outdir` 可能不生效 → 跑完用 `Move-Item` 把 `<prefix>_*` 移到目标
    目录，或先 `Set-Location` 再调用。
 
-## 第一步：标准化 + 分组候选探查
+## 第一步：核对 GEO 文件 + 标准化 + 分组候选探查
+
+用户只给 GSE 编号时，先使用 `geo-data-guide` 查询实际 GEO 目录，确认表达矩阵和临床／样本元信息分别来自哪些文件。series matrix 可能没有表达数值；不要只根据固定文件名推断数据用途。
 
 用户需要提供三个信息：GEO 号、`GSE*_family.soft.gz`、`GSE*_series_matrix.txt.gz`。
 两个文件都给时脚本**完全不联网**。

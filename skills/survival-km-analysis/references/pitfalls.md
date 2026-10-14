@@ -11,7 +11,7 @@
 直接 `Rscript script.R` 会踩两个坑：
 
 - **中文用户名把 `TMP/TEMP` 搞坏** → R 启动时据此建的 `tempdir()` 是不可写路径，
-  症状是 `Failed to create directory ... C:/Users/i+i:`。
+  症状是 `Failed to create directory ... C:/Users/<乱码用户名>`。
   `tempdir()` 在 R 启动时就固定，**脚本内部改不掉**。
 - **`LC_ALL=C.UTF-8` 让中文路径全部失效**。Windows 版 R 应用不了 `C.UTF-8`
   （只打印一行 `Setting LC_CTYPE=C.UTF-8 failed` 就继续），退化成 `C` locale。
@@ -224,7 +224,7 @@ TPM 里大量 0 的基因会出现 90%/10%。脚本在任一组 <10% 时告警�
 ### 5.1 `risk.txt`（单表路径，582 例 / 119 事件，时间已是"年"）
 
 ```bash
-bash run_surv.sh 01_km_survival.R --table="D:/phlp/tcgay预后/risk.txt" \
+bash run_surv.sh 01_km_survival.R --table="D:/data/risk.txt" \
   --score_col=riskScore --time_col=time --event_col=state --prefix=riskScore
 ```
 
@@ -274,8 +274,8 @@ bash run_surv.sh 01_km_survival.R --table="D:/phlp/tcgay预后/risk.txt" \
 ### 5.3 `TCGA_CRC_TPM.txt` + `time.csv`（表达矩阵路径）
 
 ```bash
-bash run_surv.sh 01_km_survival.R --expr="D:/phlp/tcgay预后/TCGA_CRC_TPM.txt" \
-  --clin="D:/phlp/tcgay预后/time.csv" --gene=TIMP1 \
+bash run_surv.sh 01_km_survival.R --expr="D:/data/TCGA_CRC_TPM.txt" \
+  --clin="D:/data/time.csv" --gene=TIMP1 \
   --time_out=month --prefix=expTIMP1
 ```
 

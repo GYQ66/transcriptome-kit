@@ -13,3 +13,24 @@ Rtmp*/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local validation dependencies and generated analysis outputs
+.local/
+test-output/
+output/
+tmp/pdfs/
+__pycache__/
+*.pyc
+
+# Local credentials (examples may be published)
+.env
+.env.*
+!.env.example
+!.env.sample
+.Renviron
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519

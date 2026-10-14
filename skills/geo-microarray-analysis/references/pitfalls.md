@@ -45,7 +45,7 @@ install.packages(c("ggplot2", "pheatmap", "ggrepel"))
 
 ```
 Error: Failed to create directory (tried 5 times), most likely because of lack
-of file permissions (directory 'C:/Users' exists but nothing beyond): C:/Users/i+i:
+of file permissions (directory 'C:/Users' exists but nothing beyond): C:/Users/<乱码用户名>
   at #21. mkdirs.default(path, mustWork = TRUE, ...)
   ...
   at #01. GEOquery::getGEO(GSE, destdir = ".", ...)
@@ -60,7 +60,7 @@ R 启动时据其建立 `tempdir()`，路径字节被破坏。实测：
 > dir.exists(tempdir())
 [1] FALSE              # 目录根本不存在
 > writeLines("x", file.path(tempdir(), "probe.txt"))
-Error: cannot open file 'C:\Users\i+i:\AppData\Local\Temp\RtmpIdpNaM/probe.txt': Invalid argument
+Error: cannot open file 'C:\Users\<乱码用户名>\AppData\Local\Temp\RtmpXXXXXX/probe.txt': Invalid argument
 ```
 
 R 的临时目录**完全不可写**，任何依赖 `tempfile()` 的操作（GEOquery 解压、部分绘图）都会挂。
@@ -136,7 +136,7 @@ $ echo $?
 
 上面 1.1 解决的是**数据/临时文件**路径带中文的问题。还有一个独立坑：
 **R 脚本文件自己的路径**含中文时（本机即 `<TOOLKIT>/.../02_deg_plots.R`），
-R 在打开脚本文件时会把路径字节破坏成 `C:/Users/i+ i: /...` 之类的无效路径，
+R 在打开脚本文件时会把路径字节破坏成 `C:/Users/<乱码用户名>/...` 之类的无效路径，
 表现为：**进程瞬间段错误（退出码 139）、无任何 stdout、无产物、日志为空**——
 与"R 正常跑完退出时那段已知段错误"外观相同但后果更糟（产物全无）。
 

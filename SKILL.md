@@ -1,11 +1,11 @@
 ---
 name: transcriptome-kit
-description: 转录组 bulk RNA 全流程分析套件的总控入口：把 GEO 芯片标准化 / 差异分析 / 富集分析（ORA+GSEA+美化出图）/ MSigDB 通路检索 / KM 生存分析 / STRING 蛋白互作网络 / 韦恩图 六个子技能串成一条「数据 → 差异 → 功能 → 临床 → 网络 → 汇总图」的流水线。当用户提到 bulk RNA 分析、转录组分析流程、GSE 编号分析、差异基因之后做什么、一整套转录组分析、这套 skill 怎么用、哪个子技能负责哪一步、把 GEO 差异结果继续做富集/生存/网络时使用。具体每一步的执行细节在各子技能的 SKILL.md 里。
+description: GEO 转录组分析入口：按 GSE 编号引导下载表达和临床样本信息，准备分组并分流至芯片或 bulk RNA-seq counts 差异分析，再连接富集、生存、WGCNA 共表达及交集分析。用户提到 GSE 分析、RNA-seq counts、GEO 下载链接、WGCNA 或 bulk 转录组流程时使用。
 ---
 
 # Bulk RNA 转录组分析套件（总控）
 
-本目录是 6 个子技能的**总控入口 + 流水线编排说明**。每个子技能的完整用法见
+本目录是技能套件的**总控入口 + 流水线编排说明**。每个子技能的完整用法见
 `skills/<名称>/SKILL.md`；本文件只回答三个问题：**整体流程怎么走、每步用谁、
 步骤之间怎么交接**。
 
@@ -13,25 +13,29 @@ description: 转录组 bulk RNA 全流程分析套件的总控入口：把 GEO �
 
 | 子技能 | 在流水线里的角色 | 关键输入 → 产出 |
 |---|---|---|
-| `geo-microarray-analysis` | ① 数据标准化 → ② 差异分析（火山图/热图）→ ③ 多数据集合并去批次（可选） | GSE 原始文件 → 标准化矩阵、`_DEG.csv`、`_all.csv` |
-| `enrichment-analysis` | ③ 功能解读：ORA + GSEA + 功能归纳 + 美化主图 | `_DEG.csv` / `_all.csv` → 富集表 + 出版级图 |
+| `geo-data-guide` | ① GEO 表达及临床样本信息下载指引、样本匹配、分组模板 | GSE 或本地数据 → 下载链接、临床表、匹配报告、分组表 |
+| `geo-microarray-analysis` | ② 芯片探针注释、标准化、limma 差异分析；可选多数据集合并 | 芯片数据 → 标准化矩阵、`_DEG.csv`、`_all.csv` |
+| `bulk-rnaseq-analysis` | ② 原始基因 counts 的 DESeq2 差异分析 | counts + 已确认样本信息 → `_DEG.csv`、`_all.csv`、VST 矩阵 |
+| `enrichment-analysis` | ③ 功能解读：ORA + GSEA + 功能归纳 + 美化主图 | `_DEG.csv` / `_all.csv` → 富集表 + 图 |
 | `msigdb-pathway-gene-lookup` | 通路↔基因双向检索（离线，纯 Python） | 通路名/基因名 → 基因列表 / 参与通路 |
 | `survival-km-analysis` | ④ 临床关联：KM 生存曲线（常规 → 最佳阈值两级策略） | 表达矩阵 + 临床表 → KM 图 + 决策文件 |
 | `string-ppi-network` | ⑤ 蛋白互作网络（三格式输出 + 交互式布局编辑器） | 差异基因（可带 logFC） → PPI 网络图 |
+| `wgcna-analysis` | ⑤ 共表达模块与分组/临床性状关联 | 标准化或 VST 矩阵 + 样本临床表 → 模块、关联表、候选 hub、PDF |
 | `venn-diagram` | ⑥ 汇总交集图（2~5 集合，组名必须用户确认） | 基因列表 → 韦恩图 + 各区交集表 |
 
 ## 标准流水线（按需取用，不必全跑）
 
 ```
-GSE 原始文件（family.soft.gz + series_matrix.txt.gz）
-   │   ★ 推荐让用户提前从 NCBI 下载好这两个文件再开工：AI 会话内直连
-   │     NCBI 很慢且易超时；文件就位后整条流水线离线可跑（直链格式见 README）
+GSE 编号或本地表达矩阵 + 临床／样本信息
+   │   geo-data-guide 核验文件目录，分别引导获取表达数据和临床信息
+   │   核对表达样本列与 GSM／样本名的对应关系，生成分组候选和模板
    ▼
-① geo-microarray-analysis 01_geo_normalize.R     标准化 + 分组候选报告
-   │   ★ 停：把分组候选表交给用户，等用户拍板分组与对比方向
+① geo-data-guide prepare                         临床表 + 样本匹配报告
+   │   ★ 停：用户确认分组字段、纳入组别、对比和配对关系
    ▼
-② geo-microarray-analysis 02_deg_plots.R          limma 差异 + 火山图 + 热图
-   │   产出 <prefix>_DEG.csv / <prefix>_all.csv / <prefix>_for_enrichment.txt
+②a geo-microarray-analysis                        芯片探针注释 + limma 差异分析
+②b bulk-rnaseq-analysis                           raw counts + DESeq2 差异分析
+   │   产出统一的 <prefix>_DEG.csv / <prefix>_all.csv / 交接清单
    │
    ├─► ③a enrichment-analysis（--geo_dir 一条命令接手）
    │        01 ORA → 02 GSEA → 04 归纳 ★停：用户选出图方式 → 03 美化主图
@@ -42,6 +46,7 @@ GSE 原始文件（family.soft.gz + series_matrix.txt.gz）
    │        （表达矩阵 + 临床时间/状态表）
    │
    ├─► ⑤ string-ppi-network --table=<prefix>_DEG.csv   差异蛋白互作网络
+   ├─► ⑤ wgcna-analysis                            标准化/VST 矩阵的共表达网络
    │
    └─► ⑥ venn-diagram                              多来源基因列表取交集（如 2 个 GSE 的 DEG）
 ```
@@ -55,18 +60,19 @@ GSE 原始文件（family.soft.gz + series_matrix.txt.gz）
 
 | 交接文件 | 谁产出 | 谁消费 | 怎么接 |
 |---|---|---|---|
-| `<prefix>_for_enrichment.txt` | geo 02 步 | enrichment 全部脚本 | `--geo_dir=<geo 产物目录>`，不用手抄参数 |
-| `<prefix>_DEG.csv` | geo 02 步 | string（`--table=`）、venn（`--table= --by=change`）、survival（基因来源） | 各自的 `--table` 参数直接吃 |
-| `<prefix>_group_template.csv` | geo 01/03 步 | 用户填好 → geo 02 步 `--group_file=`、survival 的临床表加工 | 两列表格（样本名,分组） |
+| `<prefix>_for_enrichment.txt` | 芯片／counts 差异分析 | enrichment 全部脚本 | `--geo_dir=<产物目录>` |
+| `<prefix>_DEG.csv` / `_all.csv` | 芯片／counts 差异分析 | enrichment、string、venn | 共享基因及统计列格式 |
+| `<prefix>_analysis_samples.csv` | `geo-data-guide prepare` | counts 差异分析 | 表达样本 ID、已确认分组和临床字段 |
 
 ## 环境要求（详见根目录 INSTALL.md / README.md）
 
-- **首次使用前先跑 `python <套件根>/check_env.py`**：自动检测 R；**没装 R 时打印
+- `geo-data-guide` 和 MSigDB 检索只需要 Python 标准库，可独立运行。**开始 R 分析前跑 `python <套件根>/check_env.py`**：自动检测 R；**没装 R 时打印
   官方/清华镜像下载地址并询问是否自动下载（默认否，必须用户确认）**；装好后加
   `--check-packages` 可补查 R 包依赖并给出安装命令。
 - **R ≥ 4.2**：geo / enrichment / survival / string / venn 五个子技能；包装器
   `run_*.sh` 会自动探测 Rscript（环境变量 `RSCRIPT` > PATH > Windows 常见位置）。
-- **Python ≥ 3.8（纯标准库）**：msigdb-pathway-gene-lookup 唯一依赖。
+- **Python ≥ 3.8（纯标准库）**：GEO 数据引导、样本信息整理和 MSigDB 查询。
+- **DESeq2（Bioconductor）**：仅运行 `bulk-rnaseq-analysis` 时需要。
 - MSigDB GMT 数据已内置在 `skills/msigdb-pathway-gene-lookup/data/`（约 29 MB），
   enrichment 的 MSigDB 富集也会自动找到它（同一套件的 `data/` 目录）。
 
@@ -74,6 +80,9 @@ GSE 原始文件（family.soft.gz + series_matrix.txt.gz）
 
 ```bash
 TK=<本套件根目录>
+
+# ⓪ 查询真实 GEO 文件；报告同时包含表达文件和临床/样本元数据
+python $TK/skills/geo-data-guide/scripts/geo_data.py links GSE152418
 
 # ① 标准化（不联网）
 bash $TK/skills/geo-microarray-analysis/scripts/run_geo.sh 01_geo_normalize.R \

@@ -11,6 +11,7 @@
 set -uo pipefail
 
 SELF="${BASH_SOURCE[0]:-$0}"
+SELF="${SELF//\\//}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR="." ;; esac
 SCRIPT_DIR="$(cd "$SELF_DIR" && pwd -P)"
 # shellcheck disable=SC1091

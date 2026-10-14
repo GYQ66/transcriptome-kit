@@ -27,10 +27,11 @@ python check_env.py
   2. PATH 里的 `Rscript`
   3. Windows 常见安装位置（`C:/Program Files/R/R-*/bin/x64/` 等）
 
-### Python（msigdb-pathway-gene-lookup 需要）
+### Python（geo-data-guide / msigdb-pathway-gene-lookup）
 
 - 版本 **≥ 3.8**，**纯标准库，零第三方依赖**。
 - 任何系统 Python / conda Python 均可。首次运行自动建索引（约 10 秒，仅一次）。
+- GEO 文件查询、临床样本表准备也使用 Python 标准库，无需额外依赖。
 
 ## 2. R 包依赖（按技能）
 
@@ -47,8 +48,16 @@ options(repos = c(CRAN = "https://mirrors.tuna.tsinghua.edu.cn/CRAN"))
 | 步骤 | 包 |
 |---|---|
 | 01 标准化 / 02 差异 | GEOquery, limma, Biobase, ggplot2, pheatmap, ggrepel |
-| 03 合并 + 批次矫正 | sva（ComBat）, data.table, RSpectra（推荐，大矩阵 PCA 提速百倍） |
+| 03 合并 + 批次矫正 | sva（ComBat）, data.table, RSpectra（推荐，大矩阵 PCA 提速）；MASS 为可选 PCA t 椭圆依赖，缺失时跳过椭圆 |
 | 可选风格 | ComplexHeatmap + circlize（热图 complex 风格）、patchwork（tile 风格）、EnhancedVolcano（火山 enhanced 风格）、svglite + ragg（SVG/TIFF 导出） |
+
+### bulk-rnaseq-analysis
+
+`DESeq2, AnnotationDbi, org.Hs.eg.db, org.Mm.eg.db, ggplot2, pheatmap`。若只分析人或小鼠，可只安装相应物种的 `org.*.eg.db` 注释包。
+
+### wgcna-analysis
+
+`WGCNA, data.table, pheatmap`；先用 `BiocManager::install(c("impute", "preprocessCore", "GO.db"))` 安装 Bioconductor 依赖，再 `install.packages("WGCNA")`。输入必须是标准化对数表达或 VST，不能直接用 counts。
 
 ### enrichment-analysis
 
@@ -77,13 +86,15 @@ options(repos = c(CRAN = "https://mirrors.tuna.tsinghua.edu.cn/CRAN"))
 ### 一键安装脚本（可选）
 
 ```r
-cran <- c("GEOquery","limma","Biobase","ggplot2","pheatmap","ggrepel",
-          "data.table","sva","RSpectra","clusterProfiler","enrichplot","DOSE",
-          "fgsea","ggprism","survival","survminer","ggpubr","ragg","igraph",
-          "ggraph","tidygraph","graphlayouts","ggrepel","svglite","VennDiagram",
-          "png","patchwork","circlize","devtools")
+cran <- c("ggplot2","pheatmap","ggrepel","data.table","RSpectra",
+          "ggprism","survival","survminer","ggpubr","ragg","igraph",
+          "ggraph","tidygraph","graphlayouts","svglite","VennDiagram","png",
+          "patchwork","circlize","devtools","BiocManager","WGCNA")
 if (!requireNamespace("BiocManager", quietly=TRUE)) install.packages("BiocManager")
-BiocManager::install(c("org.Hs.eg.db","ComplexHeatmap"))
+bioc <- c("GEOquery","limma","Biobase","sva","DESeq2","AnnotationDbi",
+          "clusterProfiler","enrichplot","DOSE","fgsea",
+          "org.Hs.eg.db","org.Mm.eg.db","ComplexHeatmap","impute","preprocessCore","GO.db")
+BiocManager::install(setdiff(bioc, rownames(installed.packages())))
 install.packages(setdiff(cran, rownames(installed.packages())))
 if (!requireNamespace("gground", quietly=TRUE))
   devtools::install_github("dxsbiocc/gground")

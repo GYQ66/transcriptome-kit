@@ -1,9 +1,8 @@
 # transcriptome-kit
 
-**转录组 bulk RNA 从原始数据到可视化的全流程 Agent 技能套件**（Agent Skill Suite）。
+**GEO 表达数据与临床样本获取、芯片及 bulk RNA-seq counts 分析和下游可视化技能套件**（Agent Skill Suite）。
 
-把 6 个经过真实数据回归验证的子技能打包成一套，覆盖：
-**GEO 芯片标准化 → 差异分析 → 富集分析（ORA + GSEA + 美化出图）→ MSigDB 通路检索 → KM 生存分析 → 蛋白互作网络 → 韦恩图**。
+技能覆盖：**GEO 数据和临床信息指引 → 芯片或 bulk RNA-seq counts 差异分析 → 富集分析（ORA + GSEA + 美化出图）→ MSigDB 通路检索 → KM 生存分析 → WGCNA 共表达 / 蛋白互作网络 → 韦恩图**。
 
 每个子技能既可以在总控流程里串联使用，也可以单独拿出来用。
 
@@ -11,12 +10,15 @@
 
 | # | 子技能 | 一句话 | 语言/依赖 |
 |---|---|---|---|
-| 1 | [geo-microarray-analysis](skills/geo-microarray-analysis/SKILL.md) | GEO 芯片三步式：标准化 + limma 差异（火山图/热图，多风格）+ 多数据集 ComBat 合并 | R |
-| 2 | [enrichment-analysis](skills/enrichment-analysis/SKILL.md) | ORA + GSEA + 功能大类归纳 + gground/ggprism 出版级富集主图 | R |
-| 3 | [msigdb-pathway-gene-lookup](skills/msigdb-pathway-gene-lookup/SKILL.md) | MSigDB 十大集合通路↔基因双向检索（数据内置，离线可用） | Python（纯标准库） |
-| 4 | [survival-km-analysis](skills/survival-km-analysis/SKILL.md) | KM 生存分析两级策略：中位值分组 → 最佳截断值自动回退 + maxstat 校正 p | R |
-| 5 | [string-ppi-network](skills/string-ppi-network/SKILL.md) | STRING 蛋白互作网络：API/Bioconductor/本地三引擎 + 交互式布局编辑器 | R |
-| 6 | [venn-diagram](skills/venn-diagram/SKILL.md) | 2~5 集合韦恩图：自动留白防裁切、组名确认闸门、各区交集导出 | R |
+| 1 | [geo-data-guide](skills/geo-data-guide/SKILL.md) | 查询真实 GEO 表达和临床样本文件，给直链、匹配样本并准备分组模板 | Python（纯标准库） |
+| 2 | [geo-microarray-analysis](skills/geo-microarray-analysis/SKILL.md) | 芯片探针注释、标准化、limma 差异分析和多数据集合并 | R |
+| 3 | [bulk-rnaseq-analysis](skills/bulk-rnaseq-analysis/SKILL.md) | 原始基因 counts + 临床分组表 → DESeq2 差异分析和 VST 表达矩阵 | R / Bioconductor |
+| 4 | [enrichment-analysis](skills/enrichment-analysis/SKILL.md) | ORA + GSEA + 功能大类归纳 + 富集图 | R |
+| 5 | [msigdb-pathway-gene-lookup](skills/msigdb-pathway-gene-lookup/SKILL.md) | MSigDB 十大集合通路↔基因双向检索（数据内置，离线可用） | Python（纯标准库） |
+| 6 | [survival-km-analysis](skills/survival-km-analysis/SKILL.md) | Kaplan–Meier 生存分析 | R |
+| 7 | [string-ppi-network](skills/string-ppi-network/SKILL.md) | STRING 蛋白互作网络 | R |
+| 8 | [venn-diagram](skills/venn-diagram/SKILL.md) | 2~5 集合韦恩图与区域交集导出 | R |
+| 9 | [wgcna-analysis](skills/wgcna-analysis/SKILL.md) | 共表达模块、分组与临床关联、候选 hub 和 PDF 图 | R / WGCNA |
 
 整体流程与步骤间交接文件见 [总控 SKILL.md](SKILL.md)。
 
@@ -35,7 +37,7 @@ mkdir -p ~/.workbuddy/skills
 cp -r transcriptome-kit/skills/* ~/.workbuddy/skills/
 ```
 
-之后在对话里说「帮我分析 GSE62452」「做富集分析」「画 KM 曲线」等即可自动触发。
+之后在对话里说「帮我分析 GSE62452」「做 RNA-seq counts 差异分析」「给这个 GSE 找临床分组信息」等即可触发。
 
 ### 方式二：作为命令行工具直接用
 
@@ -52,41 +54,33 @@ bash skills/venn-diagram/scripts/run_venn.sh \
 python skills/msigdb-pathway-gene-lookup/scripts/gmt_lookup.py find "TNF signaling"
 ```
 
-## 准备 GEO 数据（推荐：先下载好，再丢给 AI）
+## GEO 数据下载与临床分组
 
-geo 技能每分析一个 GSE 编号，需要两个原始文件：
+series matrix 有时包含表达值，有时只包含临床／样本信息；RNA-seq counts 常在补充文件中。不能假设每个 GSE 都有相同名称或用途的文件。让 GEO 指引工具检查指定 GSE 的实际目录，并分别核对表达文件、临床信息和样本 ID：
 
-| 文件 | 内容 | 用途 |
-|---|---|---|
-| `GSE{编号}_series_matrix.txt.gz` | 表达矩阵 + 样本信息 | 标准化、差异分析 |
-| `GSE{编号}_family.soft.gz` | 样本临床元信息 | 分组、注释 |
-
-**强烈推荐：先自己把这两个文件下载到本地，再把本地路径丢给 AI 分析。**
-AI 的运行环境直连 NCBI 的速度往往很慢也不稳定，让它在会话里现下载，
-一个数据集可能要等很久甚至超时失败；提前下载好之后，整条流水线
-全程离线可跑，又快又稳。
-
-直链格式（以 GSE62452 为例；`GSE62nnn` 的规则：编号去掉末 3 位，
-剩余数字原样保留再补 `nnn`）：
-
-```
-https://ftp.ncbi.nlm.nih.gov/geo/series/GSE62nnn/GSE62452/soft/GSE62452_family.soft.gz
-https://ftp.ncbi.nlm.nih.gov/geo/series/GSE62nnn/GSE62452/matrix/GSE62452_series_matrix.txt.gz
+```bash
+python skills/geo-data-guide/scripts/geo_data.py links GSE152418
 ```
 
-不想算规律也可以直接打开
-[GEO 编号页](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE62452)
-（把 acc= 换成你的编号），点页面下方的 **Download family** 下载
-`_family.soft.gz`，在 **Download data files** 里选 **Series Matrix File(s)**
-下载 `_series_matrix.txt.gz`。
-下载完成后对 AI 说：「用这两个本地文件做 GSE62452 差异分析」即可。
+工具为表达文件和临床／样本元数据输出已核验的直链，并生成各样本可用临床字段及分组候选。以这个例子为准，counts 在补充文件中，series matrix 提供疾病状态、严重程度和 GSM 对应信息。
+
+下载后按表达矩阵样本列名整理临床表，并生成匹配报告：
+
+```bash
+python skills/geo-data-guide/scripts/geo_data.py prepare \
+  --expr=counts.tsv.gz --metadata=GSE152418_series_matrix.txt.gz \
+  --data-type=counts --outdir=./GSE152418
+```
+
+先检查 `<prefix>_sample_match.csv` 和 `<prefix>_grouping_candidates.txt`，再由用户确认分组字段、纳入组别和对比。文件名只能说明候选用途；打开实际内容核对格式，尤其不要把没有表达值的 series matrix 当作 counts。
 
 ## 环境要求
 
 | 组件 | 版本 | 用于 |
 |---|---|---|
-| R | ≥ 4.2 | 5 个 R 子技能 |
-| Python | ≥ 3.8（纯标准库） | msigdb-pathway-gene-lookup |
+| R | ≥ 4.2 | R 分析子技能 |
+| DESeq2 | Bioconductor | bulk-rnaseq-analysis |
+| Python | ≥ 3.8（纯标准库） | GEO 数据指引、样本整理、MSigDB 检索 |
 | R 包 | CRAN + Bioconductor 若干 | 逐技能清单见 [INSTALL.md](INSTALL.md) |
 | 网络 | 仅部分步骤需要 | KEGG 在线富集、STRING API；均可离线回退 |
 
@@ -137,7 +131,8 @@ MSigDB GMT 数据（v2026.1.Hs，10 个集合 / 35,361 个基因集）**已内�
 ## 适用范围
 
 - **适用**：bulk 转录组（GEO 芯片、TCGA 表达量）、基因列表的功能与临床解读。
-- **不适用**：scRNA-seq、RNA-seq counts 的 DESeq2/edgeR 流程（geo 技能只吃芯片/表达量矩阵）。
+- **bulk RNA-seq 支持**：原始基因 counts + 已确认的样本临床分组；TPM/FPKM 只接入适用的表达量和下游分析。
+- **暂不覆盖**：FASTQ 定量、scRNA-seq，以及基于 TPM/FPKM 的 DESeq2 差异分析。
 
 ## License
 

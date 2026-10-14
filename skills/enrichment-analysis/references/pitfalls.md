@@ -9,7 +9,7 @@
 
 ### 1.1 TMP/TEMP/TMPDIR 必须指向纯 ASCII 目录
 Windows 中文用户名会让 `TMP` 里的路径编码出问题，R 启动时据此定的 `tempdir()`
-是坏路径，报 `Failed to create directory ... C:/Users/i+i:`。
+是坏路径，报 `Failed to create directory ... C:/Users/<乱码用户名>`。
 **`tempdir()` 在 R 启动时就固定，脚本内部改不掉。**
 
 ```bash

@@ -587,6 +587,8 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
     out$all    <- pick("all_file")
     out$p_col  <- pick("p_col")
     out$logfc_col <- pick("logfc_col")
+    out$stat_col <- pick("stat_col")
+    out$id_type <- pick("id_type")
     out$change_col <- pick("change_col")
     ## geo 清单里写的是 gene_col=rownames（表示"基因名在行名里"）。
     ## 但 read_table_robust 会把空列名改成 rownames1，直接拿 "rownames" 当列名会报

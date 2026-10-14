@@ -242,6 +242,10 @@ if (tolower(OPT$method) %in% c("combat", "both") && !requireNamespace("sva", qui
 if (!requireNamespace("data.table", quietly = TRUE)) {
   msg("  提示: 未安装 data.table，大文件读取会明显变慢 (install.packages('data.table'))")
 }
+if (isTRUE(as.logical(OPT$ellipse)) && !requireNamespace("MASS", quietly = TRUE)) {
+  msg("  ! 未安装 MASS，跳过 PCA t 椭圆；散点、批次矫正和其余 QC 正常输出")
+  OPT$ellipse <- "FALSE"
+}
 if (!requireNamespace("RSpectra", quietly = TRUE)) {
   msg("  提示: 未安装 RSpectra，PCA 将退回 prcomp（样本数多时明显更慢，",
       "15913 基因 x 967 样本实测要 5~10 分钟）。建议 install.packages('RSpectra')")
@@ -334,10 +338,8 @@ read_clinical_file <- function(path) {
     return(NULL)
   }
   rn <- as.character(d[[1]]); d <- d[, -1L, drop = FALSE]
-  if (anyDuplicated(rn)) {
-    msg("  ! 临床表里有重复样本名，已加后缀区分: ", path)
-    rn <- make.unique(rn)
-  }
+  if (anyNA(rn) || any(!nzchar(trimws(rn))) || anyDuplicated(rn))
+    stop("临床表样本键 missing/duplicate，无法唯一匹配: ", path)
   rownames(d) <- rn
   d[] <- lapply(d, function(x) trimws(as.character(x)))
   d
@@ -520,10 +522,8 @@ merged_raw <- do.call(cbind, subs)
 rm(subs, mats); invisible(gc(FALSE))
 
 if (anyDuplicated(colnames(merged_raw))) {
-  n_dup <- sum(duplicated(colnames(merged_raw)))
-  msg("  ! 样本名有 ", n_dup, " 个重复 (不同数据集出现同名样本)，已加后缀区分。")
-  msg("    这会影响 --group_file / --batch_file 的匹配，建议先在上游把样本名改唯一。")
-  colnames(merged_raw) <- make.unique(colnames(merged_raw))
+  stop("合并矩阵样本键 duplicate: ", paste(unique(colnames(merged_raw)[duplicated(colnames(merged_raw))]),collapse=", "),
+       "。请在上游同时给表达列、分组和临床表加数据集前缀，或移除重复队列。")
 }
 
 if (as.numeric(OPT$min_expr) > 0) {
@@ -573,9 +573,11 @@ if (nzchar(OPT$batch)) {
 if (nzchar(OPT$batch_file)) {
   bf <- read.csv(OPT$batch_file, header = TRUE, check.names = FALSE)
   if (ncol(bf) < 2L) stop("--batch_file 需要两列: 样本名, 批次")
+  if (anyNA(bf[[1]]) || any(!nzchar(trimws(as.character(bf[[1]])))) || anyDuplicated(bf[[1]]))
+    stop("--batch_file 样本键 missing/duplicate，无法唯一匹配")
   idx <- match(colnames(merged_raw), as.character(bf[[1]]))
   if (all(is.na(idx))) stop("--batch_file 第一列与合并矩阵样本名无一匹配")
-  bv <- as.character(bf[[2]])[idx]
+  bv <- trimws(as.character(bf[[2]])[idx]); bv[!is.na(bv) & !nzchar(bv)] <- NA_character_
   if (anyNA(bv)) {
     stop("--batch_file 未覆盖 ", sum(is.na(bv)), " 个样本，例如: ",
          paste(utils::head(colnames(merged_raw)[is.na(bv)]), collapse = ", "))
@@ -589,13 +591,16 @@ group <- NULL
 if (nzchar(OPT$group_file)) {
   gf <- read.csv(OPT$group_file, header = TRUE, check.names = FALSE)
   if (ncol(gf) < 2L) stop("--group_file 需要两列: 样本名, 分组")
+  if (anyNA(gf[[1]]) || any(!nzchar(trimws(as.character(gf[[1]])))) || anyDuplicated(gf[[1]]))
+    stop("--group_file 样本键 missing/duplicate，无法唯一匹配")
   gcol <- if (nzchar(OPT$group_col)) {
     j <- match(OPT$group_col, colnames(gf))
     if (is.na(j)) stop("--group_col='", OPT$group_col, "' 不在文件列中: ", paste(colnames(gf), collapse = ", "))
     j
   } else 2L
   idx <- match(colnames(merged_raw), as.character(gf[[1]]))
-  group <- as.character(gf[[gcol]])[idx]
+  group <- trimws(as.character(gf[[gcol]])[idx])
+  group[!is.na(group) & !nzchar(group)] <- NA_character_
   n_miss <- sum(is.na(group))
   msg("  分组文件匹配: ", sum(!is.na(group)), "/", ncol(merged_raw), " 个样本",
       if (n_miss) paste0("，", n_miss, " 个未匹配") else "")

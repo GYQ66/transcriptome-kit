@@ -96,7 +96,9 @@ if (geo_mode) {
   if (is.null(oa(opt, "prefix", NULL)) || !nzchar(oa(opt, "prefix", ""))) opt$prefix <- geo$prefix
   if (!("species" %in% names(opt)) && !is.null(geo$species)) opt$species <- geo$species
   if (!("logfc_col" %in% names(opt)) && !is.null(geo$logfc_col)) opt$logfc_col <- geo$logfc_col
+  if (!("stat_col" %in% names(opt)) && !is.null(geo$stat_col)) opt$stat_col <- geo$stat_col
   if (!("gene_col" %in% names(opt)) && !is.null(geo$gene_col)) opt$gene_col <- geo$gene_col
+  if (!("id_type" %in% names(opt)) && !is.null(geo$id_type)) opt$id_type <- geo$id_type
   if (!("outdir" %in% names(opt)) && !is.null(geo$dir)) opt$outdir <- file.path(geo$dir, "enrich")
 }
 if (is.null(deg_path)) {
