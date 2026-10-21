@@ -1,3 +1,5 @@
+[简体中文](pitfalls.md) | [English](pitfalls.en.md)
+
 # 踩坑手册（survival-km-analysis）
 
 改脚本前先读这份。条目都带日期与复现现象，不是猜测。

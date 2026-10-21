@@ -1,3 +1,5 @@
+[简体中文](pitfalls.md) | [English](pitfalls.en.md)
+
 # GEO 芯片分析踩坑手册
 
 配套脚本：`scripts/01_geo_normalize.R`、`scripts/02_deg_plots.R`。

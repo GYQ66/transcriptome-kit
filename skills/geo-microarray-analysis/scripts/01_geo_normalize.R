@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # 01_geo_normalize.R  ——  【第一步】GEO 芯片标准化 + 分组候选探查
 #
@@ -28,7 +39,7 @@ parse_args <- function(argv, defaults) {
   defaults
 }
 
-OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
+OPT <- parse_args(tk_args(), list(
   gse = "", matrix = "", soft = "", dir = ".", prefix = "",
   gpl = "", force_log = "auto", norm = "quantile", dup = "max",
   min_expr = "0", annot_col = "Gene Symbol", sep = "///",
@@ -36,7 +47,7 @@ OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
 ))
 
 usage <- function() {
-  cat("
+  cat(tk_t("
 01_geo_normalize.R —— 【第一步】GEO 芯片标准化 + 分组候选探查
 
 用法: Rscript 01_geo_normalize.R --gse=GSE62452 --matrix=<文件> --soft=<文件> [选项]
@@ -66,7 +77,7 @@ usage <- function() {
   <prefix>_group_template.csv        分组模板 (sample,group)，填好后给第二步用
   <prefix>_boxplot.pdf     归一化前后箱线图
   <prefix>_normalized.RData
-")
+"))
   invisible(NULL)
 }
 
@@ -90,7 +101,7 @@ NORM     <- tolower(trimws(OPT$norm))
 ## ------------------------------ 环境 --------------------------------------
 for (pkg in c("limma", "GEOquery")) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
-    stop("缺少 R 包: ", pkg, "\n请先安装: BiocManager::install(c('GEOquery','limma'))")
+    stop(tk_t("缺少 R 包: "), pkg, tk_t("\n请先安装: BiocManager::install(c('GEOquery','limma'))"))
   }
 }
 suppressPackageStartupMessages(library(limma))
@@ -106,22 +117,22 @@ SOFT   <- abspath(OPT$soft)
 
 dir.create(OPT$dir, showWarnings = FALSE, recursive = TRUE)
 setwd(OPT$dir)
-message("工作目录: ", normalizePath("."))
+message(tk_t("工作目录: "), normalizePath("."))
 options(timeout = max(60, as.numeric(OPT$dl_timeout)))
 
 if (!dir.exists(tempdir()) || file.access(tempdir(), 2L) != 0L) {
-  stop("R 临时目录不可用: ", tempdir(),
-       "\nWindows 中文用户名机器上的常见故障。启动 R 前先设置纯 ASCII 临时目录:",
-       "\n  bash:        先把 TMP/TEMP/TMPDIR 指向纯 ASCII 目录（run_geo.sh 已自动处理）",
+  stop(tk_t("R 临时目录不可用: "), tempdir(),
+       tk_t("\nWindows 中文用户名机器上的常见故障。启动 R 前先设置纯 ASCII 临时目录:"),
+       tk_t("\n  bash:        先把 TMP/TEMP/TMPDIR 指向纯 ASCII 目录（run_geo.sh 已自动处理）"),
        "\n  PowerShell:  mkdir D:\\Rtmp; $env:TMP='D:\\Rtmp'; $env:TEMP='D:\\Rtmp'; $env:TMPDIR='D:\\Rtmp'")
 }
 if (.Platform$OS.type == "windows" && !nzchar(Sys.getenv("COMSPEC"))) {
   cmd <- file.path(Sys.getenv("SystemRoot", "C:\\WINDOWS"), "system32", "cmd.exe")
   if (file.exists(cmd)) {
     Sys.setenv(COMSPEC = cmd)
-    message("环境自检: COMSPEC 未设置，已自动设为 ", cmd)
+    message(tk_t("环境自检: COMSPEC 未设置，已自动设为 "), cmd)
   } else {
-    warning("环境自检: COMSPEC 未设置且找不到 cmd.exe，解压步骤可能失败")
+    warning(tk_t("环境自检: COMSPEC 未设置且找不到 cmd.exe，解压步骤可能失败"))
   }
 }
 
@@ -167,14 +178,14 @@ read_series_matrix <- function(path) {
     }
   }
 
-  if (length(body) < 2L) stop("系列矩阵里没读到数据表，确认文件是否为 *_series_matrix.txt.gz")
+  if (length(body) < 2L) stop(tk_t("系列矩阵里没读到数据表，确认文件是否为 *_series_matrix.txt.gz"))
   # 部分 GSE 的表头/首列带双引号 (如 "ID_REF" "GSM1527105" ...)。
   # 因为 read.delim 用了 quote=""，引号会被当字面量留下，必须手动去掉，
   # 否则列名变成 \"GSM1527105\"，第二步按样本名对分组时对不上。
   unq <- function(x) sub('^"(.*)"$', '\\1', x)
   cl <- unq(strsplit(body[1], "\t", fixed = TRUE)[[1]])
   ns <- length(cl) - 1L
-  if (ns < 1L) stop("系列矩阵表头只有 1 列，格式异常")
+  if (ns < 1L) stop(tk_t("系列矩阵表头只有 1 列，格式异常"))
 
   tf <- tempfile(fileext = ".tsv")
   writeLines(body[-1L], tf)
@@ -224,24 +235,24 @@ read_series_matrix <- function(path) {
   list(expr = m, pd = pd)
 }
 
-message("[1/6] 读取系列矩阵 ...")
+message(tk_t("[1/6] 读取系列矩阵 ..."))
 if (nzchar(MATRIX) && file.exists(MATRIX)) {
-  message("  本地文件: ", basename(MATRIX))
+  message(tk_t("  本地文件: "), basename(MATRIX))
   sm <- read_series_matrix(MATRIX)
   dat <- sm$expr
   pd   <- sm$pd
   pd   <- pd[colnames(dat), , drop = FALSE]
 } else {
-  if (!nzchar(GSE)) stop("既没有 --matrix 也没有 --gse，无法获取表达矩阵")
-  message("  本地无系列矩阵，尝试联网下载 ", GSE, " ...")
+  if (!nzchar(GSE)) stop(tk_t("既没有 --matrix 也没有 --gse，无法获取表达矩阵"))
+  message(tk_t("  本地无系列矩阵，尝试联网下载 "), GSE, " ...")
   suppressMessages(library(GEOquery))
   gset <- GEOquery::getGEO(GSE, destdir = ".", AnnotGPL = FALSE, getGPL = FALSE)
-  if (!length(gset)) stop("getGEO 未取到数据，检查 GSE 编号或网络。")
+  if (!length(gset)) stop(tk_t("getGEO 未取到数据，检查 GSE 编号或网络。"))
   eset <- gset[[1L]]
   dat  <- Biobase::exprs(eset); dat <- as.matrix(dat); storage.mode(dat) <- "numeric"
   pd   <- Biobase::pData(eset)
 }
-message("  原始矩阵: ", nrow(dat), " 探针 x ", ncol(dat), " 样本")
+message(tk_t("  原始矩阵: "), nrow(dat), tk_t(" 探针 x "), ncol(dat), tk_t(" 样本"))
 
 ## 平台号: 优先 clinical 里的 platform_id，其次 --gpl
 if (nzchar(OPT$gpl)) {
@@ -250,45 +261,45 @@ if (nzchar(OPT$gpl)) {
   pu <- unique(as.character(pd$platform_id))
   pu <- pu[!is.na(pu) & nzchar(pu)]
   PLAT <- if (length(pu)) pu[1L] else ""
-  if (length(pu) > 1L) message("  ! 样本涉及多个平台 (", paste(pu, collapse = ", "),
-                               ")，默认用 ", PLAT, "；需要别的请用 --gpl 指定")
+  if (length(pu) > 1L) message(tk_t("  ! 样本涉及多个平台 ("), paste(pu, collapse = ", "),
+                               tk_t(")，默认用 "), PLAT, tk_t("；需要别的请用 --gpl 指定"))
 } else PLAT <- ""
 
 ## --------------------------- 2. log2 判断 ----------------------------------
-message("[2/6] 判断是否需要 log2 转换 ...")
+message(tk_t("[2/6] 判断是否需要 log2 转换 ..."))
 qx  <- as.numeric(quantile(dat, c(0, .25, .5, .75, .99, 1), na.rm = TRUE))
 LogC <- (qx[5] > 100) ||
         (qx[6] - qx[1] > 50 && qx[2] > 0) ||
         (qx[2] > 0 && qx[2] < 1 && qx[4] > 1 && qx[4] < 2)
 
-if (tolower(OPT$force_log) == "true")  { LogC <- TRUE;  message("  --force_log=TRUE，强制执行") }
-if (tolower(OPT$force_log) == "false") { LogC <- FALSE; message("  --force_log=FALSE，跳过转换") }
+if (tolower(OPT$force_log) == "true")  { LogC <- TRUE;  message(tk_t("  --force_log=TRUE，强制执行")) }
+if (tolower(OPT$force_log) == "false") { LogC <- FALSE; message(tk_t("  --force_log=FALSE，跳过转换")) }
 
 logged <- FALSE
 if (LogC) {
   n_na <- sum(dat <= 0, na.rm = TRUE)
   ex <- dat; ex[which(ex <= 0)] <- NA
   dat <- log2(ex); logged <- TRUE
-  message("  已做 log2 转换", if (n_na > 0) paste0(" (", n_na, " 个 <=0 的值置为 NA)") else "")
+  message(tk_t("  已做 log2 转换"), if (n_na > 0) paste0(" (", n_na, tk_t(" 个 <=0 的值置为 NA)")) else "")
 } else {
-  message("  数据已在 log 尺度，无需转换")
+  message(tk_t("  数据已在 log 尺度，无需转换"))
 }
-cat("  分位数: min=", round(qx[1], 2), " 25%=", round(qx[2], 2), " 中位数=",
+cat(tk_t("  分位数: min="), round(qx[1], 2), " 25%=", round(qx[2], 2), tk_t(" 中位数="),
     round(qx[3], 2), " 75%=", round(qx[4], 2), " max=", round(qx[6], 2), "\n", sep = "")
 
 ## ---------------------- 3. 导出临床信息 + 分组候选 --------------------------
-message("[3/6] 导出临床信息并探查分组候选 ...")
+message(tk_t("[3/6] 导出临床信息并探查分组候选 ..."))
 write.csv(pd, paste0("clinical_", PREFIX, ".csv"), row.names = TRUE)
-message("  表型列数: ", ncol(pd))
+message(tk_t("  表型列数: "), ncol(pd))
 
 report_candidates <- function(pd, prefix) {
   n <- nrow(pd)
   out <- character(0)
   add <- function(...) out <<- c(out, paste0(...))
-  add("================ 临床信息表（请据此自行确定分组）================")
-  add("样本数: ", n, "  |  表型列数: ", ncol(pd))
+  add(tk_t("================ 临床信息表（请据此自行确定分组）================"))
+  add(tk_t("样本数: "), n, tk_t("  |  表型列数: "), ncol(pd))
   add("")
-  add("【候选分组列：取值较少、可作为分组的列，请从中挑选或自行组合】")
+  add(tk_t("【候选分组列：取值较少、可作为分组的列，请从中挑选或自行组合】"))
   cnt <- 0L
   for (cc in colnames(pd)) {
     v <- trimws(as.character(pd[[cc]]))
@@ -304,12 +315,12 @@ report_candidates <- function(pd, prefix) {
     if (length(tb) > min(10L, max(2L, floor(n / 2)))) next
     if (min(tb) < 2L || max(tb) > n - 2L) next
     cnt <- cnt + 1L
-    add(sprintf("[%d] %s   (%d 个唯一值)", cnt, cc, length(tb)))
+    add(sprintf(tk_t("[%d] %s   (%d 个唯一值)"), cnt, cc, length(tb)))
     for (nm in names(tb)) add(sprintf("      %-42s %d", nm, tb[[nm]]))
     add("")
   }
   if (cnt == 0L) {
-    add("  未找到取值较少的候选列，请直接打开 clinical_", prefix, ".csv 人工判断。")
+    add(tk_t("  未找到取值较少的候选列，请直接打开 clinical_"), prefix, tk_t(".csv 人工判断。"))
     add("")
   }
   # 其余高基数列只列名字，提示用户可正则提取
@@ -323,16 +334,16 @@ report_candidates <- function(pd, prefix) {
     hi <- c(hi, cc)
   }
   if (length(hi)) {
-    add("【其他列（取值过多，一般不直接作分组，但可用 --group_regex 从中提取）】")
+    add(tk_t("【其他列（取值过多，一般不直接作分组，但可用 --group_regex 从中提取）】"))
     add("      ", paste(hi, collapse = ", "))
     add("")
   }
   add("--------------------------------------------------------")
-  add("分组是生物学判断，请自行决定，脚本不会替你选：")
-  add("  ① 选某列直接用     -> 填好 <prefix>_group_template.csv (sample,group)，第二步 --group_file=...")
-  add("  ② 用正则从某列提取 -> 第二步 --group_from=列名 --group_regex='(捕获组)'")
-  add("  ③ 直接指名样本     -> 第二步 --group_spec='组A=GSM1,GSM2;组B=GSM3'")
-  add("注意: 分组名里的空格/短横会被 make.names 洗成点号 (rheumatoid arthritis -> rheumatoid.arthritis)")
+  add(tk_t("分组是生物学判断，请自行决定，脚本不会替你选："))
+  add(tk_t("  ① 选某列直接用     -> 填好 <prefix>_group_template.csv (sample,group)，第二步 --group_file=..."))
+  add(tk_t("  ② 用正则从某列提取 -> 第二步 --group_from=列名 --group_regex='(捕获组)'"))
+  add(tk_t("  ③ 直接指名样本     -> 第二步 --group_spec='组A=GSM1,GSM2;组B=GSM3'"))
+  add(tk_t("注意: 分组名里的空格/短横会被 make.names 洗成点号 (rheumatoid arthritis -> rheumatoid.arthritis)"))
   txt <- paste(out, collapse = "\n")
   writeLines(txt, paste0(prefix, "_grouping_candidates.txt"))
   cat("\n", txt, "\n", sep = "")
@@ -342,28 +353,28 @@ report_candidates(pd, PREFIX)
 
 tmpl <- data.frame(sample = colnames(dat), group = "", check.names = FALSE)
 write.csv(tmpl, paste0(PREFIX, "_group_template.csv"), row.names = FALSE)
-message("  分组模板 -> ", PREFIX, "_group_template.csv")
+message(tk_t("  分组模板 -> "), PREFIX, "_group_template.csv")
 
 ## --------------------------- 4. 平台注释 -----------------------------------
-message("[4/6] 读取平台注释 ...")
+message(tk_t("[4/6] 读取平台注释 ..."))
 soft_file <- if (nzchar(SOFT) && file.exists(SOFT)) SOFT else paste0(GSE, "_family.soft.gz")
 if (!file.exists(soft_file)) {
-  if (!nzchar(GSE)) stop("缺少平台注释文件，请用 --soft 指定 GSE*_family.soft.gz")
+  if (!nzchar(GSE)) stop(tk_t("缺少平台注释文件，请用 --soft 指定 GSE*_family.soft.gz"))
   n_num  <- suppressWarnings(as.numeric(sub("^GSE", "", GSE)))
   folder <- if (is.na(n_num)) GSE else paste0("GSE", floor(n_num / 1000), "nnn")
   url    <- sprintf("https://ftp.ncbi.nlm.nih.gov/geo/series/%s/%s/soft/%s_family.soft.gz",
                     folder, GSE, GSE)
-  message("  本地无 ", soft_file, "，尝试从 NCBI 下载 (超时 ", OPT$dl_timeout, " 秒) ...")
+  message(tk_t("  本地无 "), soft_file, tk_t("，尝试从 NCBI 下载 (超时 "), OPT$dl_timeout, tk_t(" 秒) ..."))
   ok <- FALSE
   for (attempt in 1:3) {
     tr <- try(utils::download.file(url, soft_file, mode = "wb", quiet = TRUE), silent = TRUE)
     ok <- !inherits(tr, "try-error") && file.exists(soft_file) && file.size(soft_file) > 1000
     if (ok) break
-    message("  第 ", attempt, " 次下载失败，重试 ...")
+    message(tk_t("  第 "), attempt, tk_t(" 次下载失败，重试 ..."))
     unlink(soft_file)
   }
-  if (!ok) stop("无法获取注释文件。请手动下载并放到工作目录: ", url)
-  message("  下载完成: ", round(file.size(soft_file) / 1048576, 2), " MB")
+  if (!ok) stop(tk_t("无法获取注释文件。请手动下载并放到工作目录: "), url)
+  message(tk_t("  下载完成: "), round(file.size(soft_file) / 1048576, 2), " MB")
 }
 
 # 流式扫描 soft，只取目标平台的 platform_table（40MB 文件约 5 秒）
@@ -414,12 +425,12 @@ read_platform_table <- function(path, want_gpl = "") {
 t0 <- Sys.time()
 gpl_res <- read_platform_table(soft_file, PLAT)
 if (is.null(gpl_res)) {
-  stop("soft 文件中没读到平台表。当前平台: ", if (nzchar(PLAT)) PLAT else "(未指定)",
-       "\n试试用 --gpl=GPLxxxx 明确指定。")
+  stop(tk_t("soft 文件中没读到平台表。当前平台: "), if (nzchar(PLAT)) PLAT else tk_t("(未指定)"),
+       tk_t("\n试试用 --gpl=GPLxxxx 明确指定。"))
 }
 gpl <- gpl_res$table
-message("  平台 ", gpl_res$platform, " (", nrow(gpl), " 行 x ", ncol(gpl),
-        " 列), 解析耗时 ", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+message(tk_t("  平台 "), gpl_res$platform, " (", nrow(gpl), tk_t(" 行 x "), ncol(gpl),
+        tk_t(" 列), 解析耗时 "), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
 
 # 基因名提取: 优先 Gene Symbol 类列，否则用 gene_assignment 兜底
 extract_symbol <- function(gpl_df, annot_col, sep) {
@@ -438,8 +449,8 @@ extract_symbol <- function(gpl_df, annot_col, sep) {
     }
   }
   if (is.na(col)) {
-    stop("平台表里找不到基因名列，也没有 gene_assignment 可兜底。可用列: ",
-         paste(cols, collapse = ", "), "\n请用 --annot_col= 指定。")
+    stop(tk_t("平台表里找不到基因名列，也没有 gene_assignment 可兜底。可用列: "),
+         paste(cols, collapse = ", "), tk_t("\n请用 --annot_col= 指定。"))
   }
   v <- as.character(gpl_df[[col]])
   v[is.na(v)] <- ""
@@ -460,23 +471,23 @@ extract_symbol <- function(gpl_df, annot_col, sep) {
 
 SY <- extract_symbol(gpl, OPT$annot_col, OPT$sep)
 if (SY$mode == "assignment") {
-  message("  平台无 Gene Symbol 列，改用 '", SY$col, "' 字段提取基因名")
+  message(tk_t("  平台无 Gene Symbol 列，改用 '"), SY$col, tk_t("' 字段提取基因名"))
 } else if (SY$col != OPT$annot_col) {
-  message("  基因列 '", OPT$annot_col, "' 不存在，自动改用 '", SY$col, "'")
+  message(tk_t("  基因列 '"), OPT$annot_col, tk_t("' 不存在，自动改用 '"), SY$col, "'")
 } else {
-  message("  基因列: ", SY$col)
+  message(tk_t("  基因列: "), SY$col)
 }
-if (!"ID" %in% colnames(gpl)) stop("平台表缺少 ID 列。")
+if (!"ID" %in% colnames(gpl)) stop(tk_t("平台表缺少 ID 列。"))
 
 ids <- data.frame(probe_id = as.character(gpl[["ID"]]),
                   symbol   = SY$symbol)
 
 ## -------------------- 5. 探针匹配 + 重复基因合并 ----------------------------
-message("[5/6] 探针匹配与基因合并 ...")
+message(tk_t("[5/6] 探针匹配与基因合并 ..."))
 rownames(dat) <- as.character(rownames(dat))
 ids <- ids[ids$probe_id %in% rownames(dat), , drop = FALSE]
 ids <- ids[!duplicated(ids$probe_id), , drop = FALSE]
-if (!nrow(ids)) stop("注释探针与表达矩阵行名无一匹配，检查 --gpl 是否选错。")
+if (!nrow(ids)) stop(tk_t("注释探针与表达矩阵行名无一匹配，检查 --gpl 是否选错。"))
 
 dat <- dat[ids$probe_id, , drop = FALSE]
 stopifnot(identical(rownames(dat), ids$probe_id))
@@ -484,10 +495,10 @@ stopifnot(identical(rownames(dat), ids$probe_id))
 # 过滤必须对 NA 安全: NA %in% c("","NA") 返回 FALSE，只写 %in% 会把 NA 全留下
 bad <- is.na(ids$symbol) | !nzchar(ids$symbol) |
        ids$symbol %in% c("---", "NA", "null", "NULL")
-if (any(bad)) message("  剔除无有效基因名的探针 ", sum(bad), " 个")
+if (any(bad)) message(tk_t("  剔除无有效基因名的探针 "), sum(bad), tk_t(" 个"))
 ids <- ids[!bad, , drop = FALSE]
 dat <- dat[ids$probe_id, , drop = FALSE]
-message("  注释到 ", nrow(dat), " 个探针 / ", length(unique(ids$symbol)), " 个基因")
+message(tk_t("  注释到 "), nrow(dat), tk_t(" 个探针 / "), length(unique(ids$symbol)), tk_t(" 个基因"))
 
 if (DUP == "max") {
   rm_vals <- rowMeans(dat, na.rm = TRUE)
@@ -509,20 +520,20 @@ if (DUP == "max") {
   #   （--dup=max 分支里 dat 与 ids 是并行子集的，所以没有这个问题。）
   ids <- ids[match(rownames(dat), ids$symbol), , drop = FALSE]
 } else {
-  stop("--dup 只支持 max 或 elementwise")
+  stop(tk_t("--dup 只支持 max 或 elementwise"))
 }
 rownames(dat) <- ids$symbol
-if (anyNA(rownames(dat))) stop("基因名中出现 NA，请检查 --annot_col")
-message("  合并后: ", nrow(dat), " 个基因")
+if (anyNA(rownames(dat))) stop(tk_t("基因名中出现 NA，请检查 --annot_col"))
+message(tk_t("  合并后: "), nrow(dat), tk_t(" 个基因"))
 
 if (MIN_EXPR > 0) {
   n0 <- nrow(dat)
   dat <- dat[rowMeans(dat, na.rm = TRUE) > MIN_EXPR, , drop = FALSE]
-  message("  低表达过滤 (行均值 > ", MIN_EXPR, "): ", n0, " -> ", nrow(dat))
+  message(tk_t("  低表达过滤 (行均值 > "), MIN_EXPR, "): ", n0, " -> ", nrow(dat))
 }
 
 ## ----------------------------- 6. 归一化 ------------------------------------
-message("[6/6] 归一化 (", NORM, ") ...")
+message(tk_t("[6/6] 归一化 ("), NORM, ") ...")
 if (NORM != "none") {
   dat_norm <- limma::normalizeBetweenArrays(dat, method = NORM)
   if (as_bool(OPT$boxplot, TRUE)) {
@@ -536,7 +547,7 @@ if (NORM != "none") {
   }
   dat <- dat_norm
 } else {
-  message("  --norm=none，跳过归一化")
+  message(tk_t("  --norm=none，跳过归一化"))
 }
 
 ## ------------------------------ 导出 ----------------------------------------
@@ -545,17 +556,18 @@ write.table(data.frame(ID = rownames(dat), dat, check.names = FALSE),
 write.csv(dat, paste0(PREFIX, ".csv"))
 save(dat, pd, file = paste0(PREFIX, "_normalized.RData"))
 
-cat("\n================ 第一步完成 ================\n")
+cat(tk_t("\n================ 第一步完成 ================\n"))
 cat("GSE        : ", GSE, "\n")
-cat("平台       : ", gpl_res$platform, "\n")
-cat("log2       : ", if (logged) "已转换" else "未转换(数据已在 log 尺度)", "\n")
-cat("归一化     : ", NORM, "\n")
-cat("最终矩阵   : ", nrow(dat), " 基因 x ", ncol(dat), " 样本\n")
-cat("输出文件   : ", PREFIX, ".csv, ", PREFIX, ".txt, clinical_", PREFIX, ".csv, ",
+cat(tk_t("平台       : "), gpl_res$platform, "\n")
+cat("log2       : ", if (logged) tk_t("已转换") else tk_t("未转换(数据已在 log 尺度)"), "\n")
+cat(tk_t("归一化     : "), NORM, "\n")
+cat(tk_t("最终矩阵   : "), nrow(dat), tk_t(" 基因 x "), ncol(dat), tk_t(" 样本\n"))
+cat(tk_t("输出文件   : "), PREFIX, ".csv, ", PREFIX, ".txt, clinical_", PREFIX, ".csv, ",
     PREFIX, "_grouping_candidates.txt, ", PREFIX, "_group_template.csv\n", sep = "")
-cat("\n临床信息表已写入: clinical_", PREFIX, ".csv (", nrow(pd), " 个样本 x ", ncol(pd),
-    " 列)\n", sep = "")
-cat("请据此（及 _grouping_candidates.txt 候选列）自行确定差异分析的分组。\n")
-cat("  确认分组后再跑第二步，脚本不会替你自动决定分组：\n", sep = "")
-cat("  Rscript 02_deg_plots.R --expr=", PREFIX, ".csv --group_file=<你填好的分组文件> ",
-    "--contrast=<组2>-<组1>\n", sep = "")
+cat(tk_t("\n临床信息表已写入: clinical_"), PREFIX, ".csv (", nrow(pd), tk_t(" 个样本 x "), ncol(pd),
+    tk_t(" 列)\n"), sep = "")
+cat(tk_t("请据此（及 _grouping_candidates.txt 候选列）自行确定差异分析的分组。\n"))
+cat(tk_t("  确认分组后再跑第二步，脚本不会替你自动决定分组：\n"), sep = "")
+cat("  Rscript 02_deg_plots.R --expr=", PREFIX, tk_t(".csv --group_file=<你填好的分组文件> "),
+    tk_t("--contrast=<组2>-<组1>\n"), sep = "")
+

@@ -1,3 +1,5 @@
+[简体中文](collection-selection-guide.md) | [English](collection-selection-guide.en.md)
+
 # 十大集合怎么选：先问「什么组织 + 什么实验」
 
 本文件是 `SKILL.md` 第 0 节的完整展开。**每次使用本 skill 都先走这里的流程**：

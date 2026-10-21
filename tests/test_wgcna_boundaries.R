@@ -1,3 +1,4 @@
+Sys.setenv(TRANSCRIPTOME_KIT_LANG='en')
 source('skills/wgcna-analysis/scripts/lib_wgcna.R',encoding='UTF-8')
 expect_error <- function(expr,pattern) {
   e <- tryCatch({force(expr);NULL},error=function(e)e)

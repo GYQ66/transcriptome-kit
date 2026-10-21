@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## lib_venn_common.R —— Venn 图技能的公共工具（被 01_venn.R source）
 ##
@@ -32,8 +43,8 @@ locate_lib <- function() {
             file.path(getwd(), "lib_venn_common.R"))
   cand <- unique(cand)
   for (p in cand) if (file.exists(p)) return(normalizePath(p, mustWork = FALSE))
-  stop("找不到 lib_venn_common.R。已试路径：\n  ", paste(cand, collapse = "\n  "),
-       "\n请用 run_venn.sh 启动本技能脚本，或把环境变量 VENN_SKILL_SCRIPTS 指向 scripts/ 目录。",
+  stop(tk_t("找不到 lib_venn_common.R。已试路径：\n  "), paste(cand, collapse = "\n  "),
+       tk_t("\n请用 run_venn.sh 启动本技能脚本，或把环境变量 VENN_SKILL_SCRIPTS 指向 scripts/ 目录。"),
        call. = FALSE)
 }
 
@@ -42,7 +53,7 @@ locate_lib <- function() {
 ## 同一个 key 出现多次 -> 值累积成向量（--set 要用）。
 
 parse_args <- function(argv = NULL) {
-  if (is.null(argv)) argv <- commandArgs(trailingOnly = TRUE)
+  if (is.null(argv)) argv <- tk_args()
   out <- list()
   push <- function(k, v) {
     if (is.null(out[[k]])) out[[k]] <<- v else out[[k]] <<- c(out[[k]], v)
@@ -83,14 +94,14 @@ oa_num <- function(o, k, default) {
   v <- oa(o, k, NULL)
   if (is.null(v)) return(default)
   x <- suppressWarnings(as.numeric(v))
-  if (is.na(x)) stop("参数 --", k, " 需要是数字，收到：", v, call. = FALSE)
+  if (is.na(x)) stop(tk_t("参数 --"), k, tk_t(" 需要是数字，收到："), v, call. = FALSE)
   x
 }
 oa_int <- function(o, k, default) {
   v <- oa(o, k, NULL)
   if (is.null(v)) return(default)
   x <- suppressWarnings(as.integer(v))
-  if (is.na(x)) stop("参数 --", k, " 需要是整数，收到：", v, call. = FALSE)
+  if (is.na(x)) stop(tk_t("参数 --"), k, tk_t(" 需要是整数，收到："), v, call. = FALSE)
   x
 }
 oa_lgl <- function(o, k, default) {
@@ -111,7 +122,7 @@ oa_numvec <- function(o, k, default = NULL) {
   v <- oa_vec(o, k, NULL)
   if (is.null(v)) return(default)
   x <- suppressWarnings(as.numeric(v))
-  if (any(is.na(x))) stop("参数 --", k, " 需要是数字列表（逗号分隔），收到：",
+  if (any(is.na(x))) stop(tk_t("参数 --"), k, tk_t(" 需要是数字列表（逗号分隔），收到："),
                           oa(o, k), call. = FALSE)
   x
 }
@@ -129,7 +140,7 @@ say <- function(...) {
   if (!is.null(.venn_logfile)) cat(s, "\n", sep = "", file = .venn_logfile, append = TRUE)
   invisible(s)
 }
-warn <- function(...) say("[警告] ", ...)
+warn <- function(...) say(tk_t("[警告] "), ...)
 step <- function(...) say("[venn] ", ...)
 
 ## ---- 配色 ----------------------------------------------------------------
@@ -149,7 +160,7 @@ pal_names <- function() {
 ## ---- 读基因列表 -----------------------------------------------------------
 ## 三种扩展名三种读法；返回**字符向量**（已去空、去重前的原始顺序）
 read_gene_list <- function(path, col = NULL, verbose = TRUE) {
-  if (!file.exists(path)) stop("基因列表文件不存在：", path, call. = FALSE)
+  if (!file.exists(path)) stop(tk_t("基因列表文件不存在："), path, call. = FALSE)
   ext <- tolower(sub("^.*\\.", "", basename(path)))
   if (ext %in% c("csv", "tsv", "tab") && !is.null(col)) {
     ## 表格：按列名取
@@ -158,20 +169,20 @@ read_gene_list <- function(path, col = NULL, verbose = TRUE) {
                            check.names = FALSE, stringsAsFactors = FALSE,
                            fileEncoding = "UTF-8-BOM")
     if (!col %in% names(tab)) {
-      stop("文件 ", basename(path), " 里没有列 ", col, "；可选列：",
+      stop(tk_t("文件 "), basename(path), tk_t(" 里没有列 "), col, tk_t("；可选列："),
            paste(names(tab), collapse = ", "), call. = FALSE)
     }
     g <- as.character(tab[[col]])
-    if (verbose) step("读入 ", basename(path), " 的列 [", col, "]：", length(g), " 个值")
+    if (verbose) step(tk_t("读入 "), basename(path), tk_t(" 的列 ["), col, "]：", length(g), tk_t(" 个值"))
   } else if (ext %in% c("csv", "tsv", "tab")) {
     sep <- if (ext == "csv") "," else "\t"
     tab <- utils::read.csv(path, sep = sep, header = TRUE,
                            check.names = FALSE, stringsAsFactors = FALSE,
                            fileEncoding = "UTF-8-BOM")
-    if (ncol(tab) == 0) stop("文件读不出内容：", path, call. = FALSE)
+    if (ncol(tab) == 0) stop(tk_t("文件读不出内容："), path, call. = FALSE)
     g <- as.character(tab[[1]])
-    if (verbose) step("读入 ", basename(path), " 的第 1 列 [", names(tab)[1], "]：",
-                      length(g), " 个值")
+    if (verbose) step(tk_t("读入 "), basename(path), tk_t(" 的第 1 列 ["), names(tab)[1], "]：",
+                      length(g), tk_t(" 个值"))
   } else {
     ## txt：一行一个，或用逗号/分号/空白分隔都行
     ln <- readLines(path, warn = FALSE)
@@ -179,11 +190,11 @@ read_gene_list <- function(path, col = NULL, verbose = TRUE) {
     ln <- gsub("\r$", "", ln)
     if (length(ln) && grepl("^(gene|genes|symbol|gene_symbol|id|geneid)$",
                             tolower(trimws(ln[1])))) {
-      if (verbose) step("跳过首行表头：", trimws(ln[1]))
+      if (verbose) step(tk_t("跳过首行表头："), trimws(ln[1]))
       ln <- ln[-1]
     }
     g <- unlist(strsplit(ln, "[,;\t ]+"))
-    if (verbose) step("读入 ", basename(path), "（纯文本）：", length(g), " 个值")
+    if (verbose) step(tk_t("读入 "), basename(path), tk_t("（纯文本）："), length(g), tk_t(" 个值"))
   }
   g <- trimws(g)
   g <- g[nzchar(g) & !is.na(g) & toupper(g) != "NA"]
@@ -201,9 +212,9 @@ clean_sets <- function(sets, force_unique = TRUE) {
     if (force_unique) g <- unique(g)
     out[[nm]] <- g
     if (force_unique && raw != length(g)) {
-      step(sprintf("集合 [%s]：%d 个值 -> 去重后 %d", nm, raw, length(g)))
+      step(sprintf(tk_t("集合 [%s]：%d 个值 -> 去重后 %d"), nm, raw, length(g)))
     } else {
-      step(sprintf("集合 [%s]：%d 个基因", nm, length(g)))
+      step(sprintf(tk_t("集合 [%s]：%d 个基因"), nm, length(g)))
     }
   }
   out
@@ -217,7 +228,7 @@ region_table <- function(sets) {
   ## 展示/导出用的集合名：标签里的换行（\n）换成 "/"，否则会把 CSV 行拆断
   nm <- gsub("\n", "/", names(sets))
   allg <- unique(unlist(sets, use.names = FALSE))
-  if (!length(allg)) stop("所有集合都是空的，没有东西可画。", call. = FALSE)
+  if (!length(allg)) stop(tk_t("所有集合都是空的，没有东西可画。"), call. = FALSE)
   ## 每个基因属于哪几个集合
   code <- vapply(allg, function(g) {
     hit <- which(vapply(sets, function(s) g %in% s, logical(1)))
@@ -246,3 +257,4 @@ write_csv_bom <- function(df, path) {
   utils::write.csv(df, file = con, row.names = FALSE, fileEncoding = "UTF-8")
   invisible(path)
 }
+

@@ -28,6 +28,11 @@ import sqlite3
 import sys
 import time
 
+from pathlib import Path as _I18nPath
+import sys as _i18n_sys
+_i18n_sys.path.insert(0, str(_I18nPath(__file__).resolve().parents[2]))
+from _i18n import configure, tr
+
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLED_DATA_DIR = os.path.join(SKILL_DIR, "data")
 DEFAULT_DB_NAME = ".msigdb_index.sqlite3"
@@ -187,7 +192,7 @@ def resolve_config() -> dict:
             with open(cfg_path, "r", encoding="utf-8") as fh:
                 return json.load(fh)
         except Exception as exc:  # 配置损坏不应致命
-            eprint(f"[warn] 读取 config.json 失败，忽略：{exc}")
+            eprint(tr('[warn] 读取 config.json 失败，忽略：{0}').format(exc))
     return {}
 
 
@@ -207,13 +212,12 @@ def resolve_data_dir(cli_value) -> str:
     if explicit:
         p = os.path.expanduser(str(explicit)).replace("\\", "/")
         if not os.path.isdir(p):
-            raise SystemExit(f"指定的 GMT 数据目录不存在：{p}")
+            raise SystemExit(tr('指定的 GMT 数据目录不存在：{0}').format(p))
         return p
     if os.path.isdir(BUNDLED_DATA_DIR):
         return BUNDLED_DATA_DIR
     raise SystemExit(
-        f"没找到 GMT 数据目录。请确认 {BUNDLED_DATA_DIR} 存在，"
-        "或用 --data-dir / 环境变量 MSIGDB_DIR / config.json 的 data_dir 指定自己的目录。"
+        tr('没找到 GMT 数据目录。请确认 {0} 存在，或用 --data-dir / 环境变量 MSIGDB_DIR / config.json 的 data_dir 指定自己的目录。').format(BUNDLED_DATA_DIR)
     )
 
 
@@ -270,13 +274,13 @@ def parse_gmt(path: str):
 def build_index(data_dir: str, db_path: str, quiet=False) -> dict:
     files = find_gmt_files(data_dir)
     if not files:
-        raise SystemExit(f"在 {data_dir} 下没找到任何 .gmt 文件")
+        raise SystemExit(tr('在 {0} 下没找到任何 .gmt 文件').format(data_dir))
 
     if os.path.exists(db_path):
         try:
             os.remove(db_path)
         except OSError as exc:
-            raise SystemExit(f"无法覆盖旧索引 {db_path}：{exc}")
+            raise SystemExit(tr('无法覆盖旧索引 {0}：{1}').format(db_path, exc))
 
     t0 = time.time()
     conn = sqlite3.connect(db_path)
@@ -354,7 +358,7 @@ def build_index(data_dir: str, db_path: str, quiet=False) -> dict:
                     arr.append(pk)
         per_file.append((fname, coll, n_file))
         if not quiet:
-            eprint(f"  解析 {fname:<34} 集合 {n_file:>6}")
+            eprint(tr('  解析 {0:<34} 集合 {1:>6}').format(fname, n_file))
 
     conn.executemany(
         "INSERT INTO sets(set_pk,set_id,collection,version,source_file,source_db,n_genes,url,genes,is_primary)"
@@ -456,7 +460,7 @@ def default_index_path(data_dir: str) -> str:
     cache = _user_cache_dir()
     os.makedirs(cache, exist_ok=True)
     tag = hashlib.md5(os.path.abspath(data_dir).encode("utf-8")).hexdigest()[:12]
-    eprint(f"[info] 数据目录不可写，索引改放到 {cache}")
+    eprint(tr('[info] 数据目录不可写，索引改放到 {0}').format(cache))
     return os.path.join(cache, f"index-{tag}.sqlite3")
 
 
@@ -466,12 +470,11 @@ def open_index(data_dir, cli_db=None, auto_build=True, quiet=False):
     )
     if _needs_build(data_dir, db_path):
         if not auto_build:
-            raise SystemExit(f"索引缺失或已过期：{db_path}（去掉 --no-build 以自动重建）")
-        eprint("[info] 首次使用或 GMT 有变化，正在建立索引（约 10 秒，只需一次）…")
+            raise SystemExit(tr('索引缺失或已过期：{0}（去掉 --no-build 以自动重建）').format(db_path))
+        eprint(tr('[info] 首次使用或 GMT 有变化，正在建立索引（约 10 秒，只需一次）…'))
         stats = build_index(data_dir, db_path, quiet=quiet)
         eprint(
-            f"[info] 索引完成：{fmt_int(stats['n_sets'])} 个基因集 / {fmt_int(stats['n_genes'])} 个基因 / "
-            f"{fmt_int(stats['n_entries'])} 条基因条目，耗时 {stats['seconds']}s -> {db_path}"
+            tr('[info] 索引完成：{0} 个基因集 / {1} 个基因 / {2} 条基因条目，耗时 {3}s -> {4}').format(fmt_int(stats['n_sets']), fmt_int(stats['n_genes']), fmt_int(stats['n_entries']), stats['seconds'], db_path)
         )
         warn_dups(stats)
     return _connect_ro(db_path), db_path
@@ -483,12 +486,11 @@ def warn_dups(stats):
     if not dups:
         return
     eprint(
-        f"[warn] 有 {len(dups)} 个 set_id 出现在多个 GMT 文件中；索引已保留全部行，"
-        "默认检索只返回首次出现的主版本。"
+        tr('[warn] 有 {0} 个 set_id 出现在多个 GMT 文件中；索引已保留全部行，默认检索只返回首次出现的主版本。').format(len(dups))
     )
-    eprint("       要查某个非主版本：加 --keep-dups 检索，再用 --file 过滤来源文件。")
+    eprint(tr('       要查某个非主版本：加 --keep-dups 检索，再用 --file 过滤来源文件。'))
     for k in list(dups)[:5]:
-        eprint(f"       例：{k}  <- {', '.join(dups[k])}")
+        eprint(tr('       例：{0}  <- {1}').format(k, ', '.join(dups[k])))
 
 
 # ---------------------------------------------------------------- 过滤条件
@@ -508,7 +510,7 @@ def build_where(collections, files=None, primary_only=False):
             cond = ALIAS_COND.get(key)
             if cond is None:
                 raise SystemExit(
-                    f"未知的集合/来源别名：{raw}\n可用别名：{', '.join(sorted(ALIAS_COND))}"
+                    tr('未知的集合/来源别名：{0}\n可用别名：{1}').format(raw, ', '.join(sorted(ALIAS_COND)))
                 )
             conds.append(f"({cond})")
         if conds:
@@ -620,17 +622,17 @@ def cmd_find(conn, args):
     all_res, all_pks = [], []
     for qi, q in enumerate(queries, 1):
         if multi and args.format == "table":
-            print(f"\n{'#'*100}\n### 关键词 {qi}/{len(queries)}\n{'#'*100}")
+            print(tr('\n{0}\n### 关键词 {1}/{2}\n{3}').format('#' * 100, qi, len(queries), '#' * 100))
         res = _find_one(conn, args, q, emit=(args.format == "table"))
         all_res.extend(res)
         all_pks.extend(r["set_pk"] for r in res)
 
     if args.csv and all_res:
         write_find_csv(args.csv, all_res)
-        print(f"[已导出] {args.csv}（长格式：set_id / 集合 / 来源 / 基因数 / 匹配 / 基因）")
+        print(tr('[已导出] {0}（长格式：set_id / 集合 / 来源 / 基因数 / 匹配 / 基因）').format(args.csv))
     if args.gmt and all_pks:
         write_gmt(args.gmt, conn, list(dict.fromkeys(all_pks)))
-        print(f"[已导出] {args.gmt}（标准 GMT 格式，可直接 read.gmt 读入）")
+        print(tr('[已导出] {0}（标准 GMT 格式，可直接 read.gmt 读入）').format(args.gmt))
     return all_res
 
 
@@ -641,9 +643,9 @@ def _find_one(conn, args, query, emit=True):
         sql += " WHERE " + where
     rows = conn.execute(sql, params).fetchall()
     if not rows:
-        print("索引为空，或给定的过滤条件没有命中任何基因集。")
+        print(tr('索引为空，或给定的过滤条件没有命中任何基因集。'))
         if args.collection or args.file:
-            print("提示：去掉 --collection / --file 可扩大到全部集合（但优先确认是不是该换个集合）。")
+            print(tr('提示：去掉 --collection / --file 可扩大到全部集合（但优先确认是不是该换个集合）。'))
         return []
 
     ranked = rank_sets(query, rows)
@@ -763,17 +765,17 @@ def cmd_show(conn, args):
         if len(loose) == 1:
             rows = loose
         elif len(loose) > 1:
-            print(f"'{args.set_id}' 模糊匹配到 {len(loose)} 个集合，请用完整名称重试：")
+            print(tr("'{0}' 模糊匹配到 {1} 个集合，请用完整名称重试：").format(args.set_id, len(loose)))
             for r in loose[:40]:
                 print(f"  {r['set_id']}  ({r['collection']}, {r['n_genes']} genes, {r['source_file']})")
             return []
         else:
-            print(f"没找到集合：{args.set_id}")
-            print('提示：先用 find "关键词" 检索，再用返回的完整 set_id 调用 show。')
+            print(tr('没找到集合：{0}').format(args.set_id))
+            print(tr('提示：先用 find "关键词" 检索，再用返回的完整 set_id 调用 show。'))
             return []
 
     if len(rows) > 1:
-        print(f"'{args.set_id}' 在多个 GMT 文件中存在 {len(rows)} 个版本，请用 --file 指定：")
+        print(tr("'{0}' 在多个 GMT 文件中存在 {1} 个版本，请用 --file 指定：").format(args.set_id, len(rows)))
         for r in rows:
             print(f"  {r['set_id']}  ({r['collection']}, {r['n_genes']} genes, {r['source_file']})")
         return []
@@ -783,10 +785,9 @@ def cmd_show(conn, args):
     if args.format == "genes":
         print("\n".join(genes))
     else:
-        print(f"集合: {row['set_id']}")
+        print(tr('集合: {0}').format(row['set_id']))
         print(
-            f"集合族={row['collection']}  来源={(row['source_db'] or '-')}  文件={row['source_file']}  "
-            f"基因数={fmt_int(row['n_genes'])}"
+            tr('集合族={0}  来源={1}  文件={2}  基因数={3}').format(row['collection'], row['source_db'] or '-', row['source_file'], fmt_int(row['n_genes']))
         )
         print("=" * 100)
         print(", ".join(genes))
@@ -796,10 +797,10 @@ def cmd_show(conn, args):
             w.writerow(["set_id", "collection", "source_db", "n_genes", "gene"])
             for g in genes:
                 w.writerow([row["set_id"], row["collection"], row["source_db"] or "", row["n_genes"], g])
-        print(f"[已导出] {args.csv}")
+        print(tr('[已导出] {0}').format(args.csv))
     if args.gmt:
         write_gmt(args.gmt, conn, [row["set_pk"]])
-        print(f"[已导出] {args.gmt}")
+        print(tr('[已导出] {0}').format(args.gmt))
     return [{"set_id": row["set_id"], "genes": genes}]
 
 
@@ -809,7 +810,7 @@ def cmd_show(conn, args):
 def cmd_gene(conn, args):
     genes = [g.strip().upper() for g in re.split(r"[,\s;]+", args.genes) if g.strip()]
     if not genes:
-        raise SystemExit('请提供至少一个基因 symbol，例如：gene TP53 或 gene "TP53,EGFR"')
+        raise SystemExit(tr('请提供至少一个基因 symbol，例如：gene TP53 或 gene "TP53,EGFR"'))
 
     hit_sets, missing = {}, []
     for g in genes:
@@ -822,8 +823,8 @@ def cmd_gene(conn, args):
         hit_sets[g] = set(pks)
 
     if not hit_sets:
-        print(f"索引中没有这些基因：{', '.join(missing)}")
-        print("提示：请用 MSigDB 官方 symbol（TP53 / NFKB1 / MTOR），不要用蛋白名或别名。")
+        print(tr('索引中没有这些基因：{0}').format(', '.join(missing)))
+        print(tr('提示：请用 MSigDB 官方 symbol（TP53 / NFKB1 / MTOR），不要用蛋白名或别名。'))
         return []
 
     if len(hit_sets) == 1:
@@ -834,7 +835,7 @@ def cmd_gene(conn, args):
         mode, merged = "union", set.union(*hit_sets.values())
 
     if not merged:
-        print("给定基因没有共同出现的基因集（多基因时请去掉 --mode intersect）。")
+        print(tr('给定基因没有共同出现的基因集（多基因时请去掉 --mode intersect）。'))
         return []
 
     where, wparams = build_where(args.collection, args.file, primary_only=not args.keep_dups)
@@ -851,24 +852,24 @@ def cmd_gene(conn, args):
 
     scope = ",".join(args.collection) if args.collection else "全部集合"
     mode_txt = {"single": "单基因", "union": "并集", "intersect": "交集"}[mode]
-    print(f"MSigDB 反向检索: {', '.join(genes)}    范围={scope}    模式={mode_txt}")
+    print(tr('MSigDB 反向检索: {0}    范围={1}    模式={2}').format(', '.join(genes), scope, mode_txt))
     if missing:
-        print(f"注意：未找到 {', '.join(missing)}（可能是别名或非官方 symbol）")
-    print(f"命中 {fmt_int(len(rows))} 个基因集")
+        print(tr('注意：未找到 {0}（可能是别名或非官方 symbol）').format(', '.join(missing)))
+    print(tr('命中 {0} 个基因集').format(fmt_int(len(rows))))
     print("=" * 100)
 
     bycoll = {}
     for r in rows:
         bycoll.setdefault(r["collection"], []).append(r)
-    print("按集合族分布：")
+    print(tr('按集合族分布：'))
     for coll in sorted(bycoll, key=lambda c: -len(bycoll[c])):
         dbs = {}
         for r in bycoll[coll]:
             dbs[r["source_db"] or "-"] = dbs.get(r["source_db"] or "-", 0) + 1
         detail = "  ".join(f"{k}:{v}" for k, v in sorted(dbs.items(), key=lambda x: -x[1])[:6])
-        print(f"  {coll:<3} {fmt_int(len(bycoll[coll])):>6} 个    {detail}")
+        print(tr('  {0:<3} {1:>6} 个    {2}').format(coll, fmt_int(len(bycoll[coll])), detail))
     if not rows:
-        print("（当前过滤条件下没有命中）")
+        print(tr('（当前过滤条件下没有命中）'))
         return []
     print()
 
@@ -876,11 +877,10 @@ def cmd_gene(conn, args):
     for i, r in enumerate(rows[:limit], 1):
         print(f"[{i}] {r['set_id']}")
         print(
-            f"    集合={r['collection']}  来源={(r['source_db'] or '-')}  "
-            f"基因数={fmt_int(r['n_genes'])}  文件={r['source_file']}"
+            tr('    集合={0}  来源={1}  基因数={2}  文件={3}').format(r['collection'], r['source_db'] or '-', fmt_int(r['n_genes']), r['source_file'])
         )
     if len(rows) > limit:
-        print(f"\n… 另有 {fmt_int(len(rows)-limit)} 个未显示（--all 显示全部，-n 调整）")
+        print(tr('\n… 另有 {0} 个未显示（--all 显示全部，-n 调整）').format(fmt_int(len(rows) - limit)))
 
     gene_maps = fetch_genes_map(conn, [r["set_pk"] for r in rows])
     out = []
@@ -913,10 +913,10 @@ def cmd_gene(conn, args):
                         " ".join(r["genes"]),
                     ]
                 )
-        print(f"[已导出] {args.csv}")
+        print(tr('[已导出] {0}').format(args.csv))
     if args.gmt:
         write_gmt(args.gmt, conn, [r["set_pk"] for r in rows])
-        print(f"[已导出] {args.gmt}")
+        print(tr('[已导出] {0}').format(args.gmt))
     return out
 
 
@@ -932,33 +932,31 @@ def cmd_list(conn, args):
     total_sets = sum(r["n"] for r in rows)
     total_entries = sum(r["g"] or 0 for r in rows)
     n_rows = int(meta.get("n_rows", total_sets))
-    print(f"数据目录 : {meta.get('data_dir','')}")
-    print(f"索引构建 : {meta.get('built_at','')}   索引文件 : {args._db}")
+    print(tr('数据目录 : {0}').format(meta.get('data_dir', '')))
+    print(tr('索引构建 : {0}   索引文件 : {1}').format(meta.get('built_at', ''), args._db))
     print(
-        f"规模     : {fmt_int(total_sets)} 个基因集 / {fmt_int(meta.get('n_genes',0))} 个唯一基因 / "
-        f"{fmt_int(total_entries)} 条基因条目"
+        tr('规模     : {0} 个基因集 / {1} 个唯一基因 / {2} 条基因条目').format(fmt_int(total_sets), fmt_int(meta.get('n_genes', 0)), fmt_int(total_entries))
     )
     if n_rows != total_sets:
         print(
-            f"重复处理 : 共 {fmt_int(n_rows)} 行，其中 {fmt_int(n_rows-total_sets)} 行为同名 set_id 的非主版本"
-            "（默认不返回，加 --keep-dups 可查）"
+            tr('重复处理 : 共 {0} 行，其中 {1} 行为同名 set_id 的非主版本（默认不返回，加 --keep-dups 可查）').format(fmt_int(n_rows), fmt_int(n_rows - total_sets))
         )
     print("=" * 100)
-    print(f"{'集合':<6}{'版本':<10}{'基因集数':>10}{'基因条目':>12}   说明")
+    print(tr('{0:<6}{1:<10}{2:>10}{3:>12}   说明').format(tr('集合'), tr('版本'), tr('基因集数'), tr('基因条目')))
     for r in rows:
         print(
             f"{r['collection']:<6}{(r['v'] or ''):<10}{fmt_int(r['n']):>10}{fmt_int(r['g'] or 0):>12}   "
-            f"{COLL_LABEL.get(r['collection'],'')}"
+            f"{tr(COLL_LABEL.get(r['collection'],''))}"
         )
     print()
-    print("来源库分布（可用于 --collection 过滤）：")
+    print(tr('来源库分布（可用于 --collection 过滤）：'))
     dbs = conn.execute(
         "SELECT source_db db, COUNT(*) n FROM sets WHERE source_db<>'' AND is_primary=1"
         " GROUP BY source_db ORDER BY n DESC"
     ).fetchall()
     print("  " + "   ".join(f"{d['db']}:{fmt_int(d['n'])}" for d in dbs))
     print()
-    print("GMT 文件：")
+    print(tr('GMT 文件：'))
     for r in conn.execute(
         "SELECT source_file f, SUM(is_primary) p, COUNT(*) n FROM sets"
         " GROUP BY source_file ORDER BY source_file"
@@ -966,11 +964,11 @@ def cmd_list(conn, args):
         extra = "" if r["n"] == r["p"] else f"（含 {fmt_int(r['n']-r['p'])} 个非主版本）"
         print(f"  {r['f']:<38}{fmt_int(r['p']):>8}{extra}")
     print()
-    print("可选 --collection 别名：")
+    print(tr('可选 --collection 别名：'))
     print("  " + ", ".join(sorted(ALIAS_COND)))
     print()
-    print("提示：PATHWAY = 经典信号通路（H + C2 的 KEGG/REACTOME/WP/BIOCARTA/PID）")
-    print("      不知道该用哪几个集合？先跑 guide（见 SKILL.md 第 0 节的选择流程）")
+    print(tr('提示：PATHWAY = 经典信号通路（H + C2 的 KEGG/REACTOME/WP/BIOCARTA/PID）'))
+    print(tr('      不知道该用哪几个集合？先跑 guide（见 SKILL.md 第 0 节的选择流程）'))
 
 
 # ---------------------------------------------------------------- 集合选择向导
@@ -1308,22 +1306,24 @@ GUIDE_DEFAULT = [
 
 
 def _coll_text(colls):
-    return " + ".join(GUIDE_SHORT.get(c, c) for c in colls)
+    return " + ".join(tr(GUIDE_SHORT.get(c, c)) for c in colls)
 
 
 def _print_guide_set(g):
+    g = {key: [tr(s) for s in value] if isinstance(value, list) else tr(value) if isinstance(value, str) else value
+         for key, value in g.items()}
     print(f"【{g['coll']}】{g['alias']}   （{g['n']}）")
-    print(f"  是信号通路吗 : {g['pathway']}")
-    print(f"  内容         : {g['content']}")
-    print(f"  适合组织     : {g['tissue']}")
-    print(f"  适合实验     : {g['exp']}")
-    print("  适合的场景   :")
+    print(tr('  是信号通路吗 : {0}').format(g['pathway']))
+    print(tr('  内容         : {0}').format(g['content']))
+    print(tr('  适合组织     : {0}').format(g['tissue']))
+    print(tr('  适合实验     : {0}').format(g['exp']))
+    print(tr('  适合的场景   :'))
     for s in g.get("scenes") or []:
         print(f"    · {s}")
     if g.get("output"):
-        print(f"  典型产出     : {g['output']}")
-    print(f"  什么时候选它 : {g['use_when']}")
-    print(f"  不适合 / 坑  : {g['limit']}")
+        print(tr('  典型产出     : {0}').format(g['output']))
+    print(tr('  什么时候选它 : {0}').format(g['use_when']))
+    print(tr('  不适合 / 坑  : {0}').format(g['limit']))
     print()
 
 
@@ -1339,38 +1339,38 @@ def cmd_guide(args):
                 hits.append((sum(len(k) for k in matched) + len(matched), sc))
         hits.sort(key=lambda x: -x[0])
 
-    print("MSigDB 十大集合选择向导（MSigDB v2026.1.Hs，10 个集合 / 35,361 个基因集）")
+    print(tr('MSigDB 十大集合选择向导（MSigDB v2026.1.Hs，10 个集合 / 35,361 个基因集）'))
     print("=" * 92)
 
     if q and not hits:
-        print(f"查询：{q}")
-        print("没有匹配到预设场景 —— 下面是全部 10 个集合的适用面对照，按用户实际的组织 + 实验类型挑。")
+        print(tr('查询：{0}').format(q))
+        print(tr('没有匹配到预设场景 —— 下面是全部 10 个集合的适用面对照，按用户实际的组织 + 实验类型挑。'))
         print()
 
     want = None
     if hits:
-        print(f"查询：{q}")
+        print(tr('查询：{0}').format(q))
         print()
         for rank, (score, sc) in enumerate(hits[:3]):
-            tag = "主推" if rank == 0 else "备选"
-            print(f"[{tag}] {sc['name']}")
-            print(f"  建议集合 : {_coll_text(sc['main'])}")
+            tag = tr("主推") if rank == 0 else tr("备选")
+            print(f"[{tag}] {tr(sc['name'])}")
+            print(tr('  建议集合 : {0}').format(_coll_text(sc['main'])))
             print(f"             --collection {','.join(sc['main'])}")
             if sc.get("extra"):
-                print(f"  可选叠加 : {_coll_text(sc['extra'])}")
+                print(tr('  可选叠加 : {0}').format(_coll_text(sc['extra'])))
                 print(f"             --collection {','.join(sc['extra'])}")
-            print(f"  理由     : {sc['why']}")
+            print(tr('  理由     : {0}').format(tr(sc['why'])))
             if sc.get("note"):
-                print(f"  注意     : {sc['note']}")
+                print(tr('  注意     : {0}').format(tr(sc['note'])))
             print()
         want = set(hits[0][1]["main"]) | set(hits[0][1].get("extra") or [])
         print("-" * 92)
         if args.all:
-            print("下面展开全部 10 个集合；每个集合的「适合的场景」清单可直接挑 2~3 条讲给用户。")
+            print(tr('下面展开全部 10 个集合；每个集合的「适合的场景」清单可直接挑 2~3 条讲给用户。'))
         else:
-            print(f"下面只展开主推场景涉及的集合（{'/'.join(sorted(want))}）。")
-            print("每个集合都带了「适合的场景」清单，转述给用户时挑 2~3 条最贴合他体系的即可；")
-            print("想看全部 10 个加 --all（或不带关键词再跑一次 guide）。")
+            print(tr('下面只展开主推场景涉及的集合（{0}）。').format('/'.join(sorted(want))))
+            print(tr('每个集合都带了「适合的场景」清单，转述给用户时挑 2~3 条最贴合他体系的即可；'))
+            print(tr('想看全部 10 个加 --all（或不带关键词再跑一次 guide）。'))
         print()
 
     for g in GUIDE_SETS:
@@ -1379,26 +1379,25 @@ def cmd_guide(args):
         _print_guide_set(g)
 
     print("-" * 92)
-    print("默认建议（用户说「都看看 / 你决定」时按这个顺序）：")
+    print(tr('默认建议（用户说「都看看 / 你决定」时按这个顺序）：'))
     for cmd, why in GUIDE_DEFAULT:
-        print(f"  {cmd:<20} {why}")
+        print(f"  {cmd:<20} {tr(why)}")
     print()
-    print("选完集合后，再按用户要的方向检索（都带 --collection）：")
-    print('  gmt_lookup.py find "TNF signaling" --collection H,C2 -n 10')
-    print("  gmt_lookup.py gene FOXO1 --collection PATHWAY")
-    print("提示：具体操作流程与「先问组织 + 实验再选集合」的强制步骤见 SKILL.md 第 0 节。")
+    print(tr('选完集合后，再按用户要的方向检索（都带 --collection）：'))
+    print(tr('  gmt_lookup.py find "TNF signaling" --collection H,C2 -n 10'))
+    print(tr('  gmt_lookup.py gene FOXO1 --collection PATHWAY'))
+    print(tr('提示：具体操作流程与「先问组织 + 实验再选集合」的强制步骤见 SKILL.md 第 0 节。'))
 
 
 def cmd_build(data_dir, args):
     stats = build_index(data_dir, args._db, quiet=args.quiet)
-    print("索引构建完成")
-    print(f"  数据目录 : {data_dir}")
-    print(f"  索引文件 : {stats['db_path']}")
+    print(tr('索引构建完成'))
+    print(tr('  数据目录 : {0}').format(data_dir))
+    print(tr('  索引文件 : {0}').format(stats['db_path']))
     print(
-        f"  规模     : {fmt_int(stats['n_sets'])} 个基因集 / {fmt_int(stats['n_genes'])} 个唯一基因 / "
-        f"{fmt_int(stats['n_entries'])} 条基因条目"
+        tr('  规模     : {0} 个基因集 / {1} 个唯一基因 / {2} 条基因条目').format(fmt_int(stats['n_sets']), fmt_int(stats['n_genes']), fmt_int(stats['n_entries']))
     )
-    print(f"  耗时     : {stats['seconds']}s")
+    print(tr('  耗时     : {0}s').format(stats['seconds']))
     for f, coll, n in stats["per_file"]:
         print(f"    {coll:<4}{f:<38}{fmt_int(n):>8}")
     warn_dups(stats)
@@ -1414,26 +1413,27 @@ def _common_parser():
     c.add_argument(
         "--data-dir",
         default=argparse.SUPPRESS,
-        help="GMT 目录（默认用 skill 自带的 data/，可用本项指向自己的目录）",
+        help=tr('GMT 目录（默认用 skill 自带的 data/，可用本项指向自己的目录）'),
     )
     c.add_argument(
         "--db",
         default=argparse.SUPPRESS,
-        help="索引文件路径（默认 <data-dir>/.msigdb_index.sqlite3；数据目录只读时自动放到用户缓存）",
+        help=tr('索引文件路径（默认 <data-dir>/.msigdb_index.sqlite3；数据目录只读时自动放到用户缓存）'),
     )
-    c.add_argument("--no-build", action="store_true", default=argparse.SUPPRESS, help="索引缺失时不要自动重建")
-    c.add_argument("--file", action="append", default=argparse.SUPPRESS, help="按 GMT 文件名（子串）过滤，可重复")
-    c.add_argument("--gmt", default=argparse.SUPPRESS, help="把命中的基因集导出为标准 GMT 文件")
+    c.add_argument("--no-build", action="store_true", default=argparse.SUPPRESS, help=tr('索引缺失时不要自动重建'))
+    c.add_argument("--file", action="append", default=argparse.SUPPRESS, help=tr('按 GMT 文件名（子串）过滤，可重复'))
+    c.add_argument("--gmt", default=argparse.SUPPRESS, help=tr('把命中的基因集导出为标准 GMT 文件'))
     c.add_argument(
         "--keep-dups",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="同时返回同名 set_id 的非主版本（另有旧版 GMT 文件时才需要）",
+        help=tr('同时返回同名 set_id 的非主版本（另有旧版 GMT 文件时才需要）'),
     )
     return c
 
 
 def main(argv=None):
+    argv = configure(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
@@ -1445,77 +1445,62 @@ def main(argv=None):
     p = argparse.ArgumentParser(
         prog="gmt_lookup.py",
         parents=[common],
-        description="MSigDB GMT 通路 <-> 基因 双向快速检索",
+        description=tr('MSigDB GMT 通路 <-> 基因 双向快速检索'),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "示例：\n"
-            "  gmt_lookup.py guide '人肝癌 bulk rna-seq 差异表达'   # 先定范围：推荐该查哪几个集合\n"
-            "  gmt_lookup.py list\n"
-            '  gmt_lookup.py find "TNF signaling"\n'
-            '  gmt_lookup.py find "TNF signaling" "WNT signaling" apoptosis   # 一次查多个关键词\n'
-            "  gmt_lookup.py find apoptosis --collection H --csv out.csv\n"
-            '  gmt_lookup.py find "PI3K-Akt" --preview 0\n'
-            "  gmt_lookup.py show HALLMARK_ADIPOGENESIS --gmt subset.gmt\n"
-            "  gmt_lookup.py gene TP53 --collection PATHWAY\n"
-            '  gmt_lookup.py gene "TP53,EGFR" --mode intersect\n'
-            "\n"
-            "范围别名 --collection：H/HALLMARK, C1..C9, KEGG, REACTOME, WP, BIOCARTA, PID,\n"
-            "                      GO/GOBP/GOCC/GOMF, HP/HPO, MIR, TFT, PATHWAY(经典通路), CURATED,\n"
-            "                      语义别名 IMMUNE(C7), CELLTYPE(C8), PERTURB(C9), ONCOGENIC(C6),\n"
-            "                      REGULATORY(C3), POSITIONAL(C1), ONTOLOGY(C5), COMPUTATIONAL(C4),\n"
-            "                      CANCER(C6+C9), CP/CLASSIC(C2 经典通路), CGP(C2 扰动签名)\n"
+            tr('示例：\n  gmt_lookup.py guide \'人肝癌 bulk rna-seq 差异表达\'   # 先定范围：推荐该查哪几个集合\n  gmt_lookup.py list\n  gmt_lookup.py find "TNF signaling"\n  gmt_lookup.py find "TNF signaling" "WNT signaling" apoptosis   # 一次查多个关键词\n  gmt_lookup.py find apoptosis --collection H --csv out.csv\n  gmt_lookup.py find "PI3K-Akt" --preview 0\n  gmt_lookup.py show HALLMARK_ADIPOGENESIS --gmt subset.gmt\n  gmt_lookup.py gene TP53 --collection PATHWAY\n  gmt_lookup.py gene "TP53,EGFR" --mode intersect\n\n范围别名 --collection：H/HALLMARK, C1..C9, KEGG, REACTOME, WP, BIOCARTA, PID,\n                      GO/GOBP/GOCC/GOMF, HP/HPO, MIR, TFT, PATHWAY(经典通路), CURATED,\n                      语义别名 IMMUNE(C7), CELLTYPE(C8), PERTURB(C9), ONCOGENIC(C6),\n                      REGULATORY(C3), POSITIONAL(C1), ONTOLOGY(C5), COMPUTATIONAL(C4),\n                      CANCER(C6+C9), CP/CLASSIC(C2 经典通路), CGP(C2 扰动签名)\n')
         ),
     )
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("list", parents=[common], help="列出集合与统计").set_defaults(func="list")
+    sub.add_parser("list", parents=[common], help=tr('列出集合与统计')).set_defaults(func="list")
 
     s = sub.add_parser(
-        "guide", parents=[common], help="选择向导：按组织/实验类型推荐该用哪几个集合"
+        "guide", parents=[common], help=tr('选择向导：按组织/实验类型推荐该用哪几个集合')
     )
     s.add_argument(
         "keyword",
         nargs="*",
-        help="可选：用户的组织/样本/实验类型描述，如 '人肝癌 bulk rna-seq 差异表达'",
+        help=tr("可选：用户的组织/样本/实验类型描述，如 '人肝癌 bulk rna-seq 差异表达'"),
     )
     s.add_argument(
         "--all",
         "-a",
         action="store_true",
-        help="即使命中了场景，也把全部 10 个集合的适合场景一并展开",
+        help=tr('即使命中了场景，也把全部 10 个集合的适合场景一并展开'),
     )
     s.set_defaults(func="guide")
 
-    s = sub.add_parser("build", parents=[common], help="重建索引")
-    s.add_argument("--quiet", action="store_true", help="不打印逐文件进度")
+    s = sub.add_parser("build", parents=[common], help=tr('重建索引'))
+    s.add_argument("--quiet", action="store_true", help=tr('不打印逐文件进度'))
     s.set_defaults(func="build")
 
-    s = sub.add_parser("find", parents=[common], help="正向：通路名/关键词 -> 基因")
-    s.add_argument("query", nargs="+", help="一个或多个通路名/关键词，如 'TNF signaling' MAPK apoptosis")
-    s.add_argument("--collection", "-c", action="append", default=[], help="限定集合/来源，可重复")
-    s.add_argument("--limit", "-n", type=int, default=int(cfg.get("default_limit", 20)), help="最多显示几个基因集")
-    s.add_argument("--all", action="store_true", help="显示全部命中")
-    s.add_argument("--exact", action="store_true", help="只要名称精确匹配")
-    s.add_argument("--preview", type=int, default=12, help="每个基因集预览前 N 个基因；0=全部")
+    s = sub.add_parser("find", parents=[common], help=tr('正向：通路名/关键词 -> 基因'))
+    s.add_argument("query", nargs="+", help=tr("一个或多个通路名/关键词，如 'TNF signaling' MAPK apoptosis"))
+    s.add_argument("--collection", "-c", action="append", default=[], help=tr('限定集合/来源，可重复'))
+    s.add_argument("--limit", "-n", type=int, default=int(cfg.get("default_limit", 20)), help=tr('最多显示几个基因集'))
+    s.add_argument("--all", action="store_true", help=tr('显示全部命中'))
+    s.add_argument("--exact", action="store_true", help=tr('只要名称精确匹配'))
+    s.add_argument("--preview", type=int, default=12, help=tr('每个基因集预览前 N 个基因；0=全部'))
     s.add_argument("--format", choices=["table", "json", "genes"], default="table")
-    s.add_argument("--csv", default=None, help="导出长格式 CSV")
+    s.add_argument("--csv", default=None, help=tr('导出长格式 CSV'))
     s.set_defaults(func="find")
 
-    s = sub.add_parser("show", parents=[common], help="正向：精确集合名 -> 全部基因")
-    s.add_argument("set_id", help="完整集合名，如 HALLMARK_APOPTOSIS")
+    s = sub.add_parser("show", parents=[common], help=tr('正向：精确集合名 -> 全部基因'))
+    s.add_argument("set_id", help=tr('完整集合名，如 HALLMARK_APOPTOSIS'))
     s.add_argument("--format", choices=["inline", "genes"], default="inline")
-    s.add_argument("--csv", default=None, help="导出 CSV")
+    s.add_argument("--csv", default=None, help=tr('导出 CSV'))
     s.set_defaults(func="show")
 
-    s = sub.add_parser("gene", parents=[common], help="反向：基因 -> 参与的通路")
-    s.add_argument("genes", help="一个或多个基因 symbol，逗号/空格分隔")
-    s.add_argument("--collection", "-c", action="append", default=[], help="限定集合/来源")
-    s.add_argument("--mode", choices=["union", "intersect"], default="union", help="多基因：并集或交集")
-    s.add_argument("--limit", "-n", type=int, default=40, help="最多显示几个基因集")
-    s.add_argument("--all", action="store_true", help="显示全部命中")
+    s = sub.add_parser("gene", parents=[common], help=tr('反向：基因 -> 参与的通路'))
+    s.add_argument("genes", help=tr('一个或多个基因 symbol，逗号/空格分隔'))
+    s.add_argument("--collection", "-c", action="append", default=[], help=tr('限定集合/来源'))
+    s.add_argument("--mode", choices=["union", "intersect"], default="union", help=tr('多基因：并集或交集'))
+    s.add_argument("--limit", "-n", type=int, default=40, help=tr('最多显示几个基因集'))
+    s.add_argument("--all", action="store_true", help=tr('显示全部命中'))
     s.add_argument("--format", choices=["table", "json"], default="table")
-    s.add_argument("--csv", default=None, help="导出 CSV")
+    s.add_argument("--csv", default=None, help=tr('导出 CSV'))
     s.set_defaults(func="gene")
 
     args = p.parse_args(argv)

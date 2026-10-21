@@ -1,3 +1,5 @@
+[简体中文](figure-style.md) | [English](figure-style.en.md)
+
 # 美化主图的版式与配色（逐项对照参考代码）
 
 参考代码：`<参考脚本>/kegg美化.R`（`gground` + `ggprism`）。

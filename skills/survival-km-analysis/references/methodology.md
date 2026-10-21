@@ -1,3 +1,5 @@
+[简体中文](methodology.md) | [English](methodology.en.md)
+
 # 方法学说明：两级 KM 策略、surv_cutpoint 与最佳阈值的代价
 
 本文件是 `SKILL.md` 的展开，讲清"为什么这样设计"和"这样设计的代价是什么"。

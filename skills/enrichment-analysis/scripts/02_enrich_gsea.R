@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## 02_enrich_gsea.R —— GSEA（排序基因列表富集）
 ##
@@ -28,12 +39,12 @@ t0 <- Sys.time()
   cand <- c(cand, file.path(.get_script_dir(), "lib_enrich_common.R"),
             file.path(getwd(), "lib_enrich_common.R"))
   for (p in unique(cand)) if (file.exists(p)) return(p)
-  stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
-       "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
+  stop(tk_t("找不到 lib_enrich_common.R。已试：\n  "), paste(unique(cand), collapse = "\n  "),
+       tk_t("\n请用 run_enrich.sh 启动本脚本。"), call. = FALSE)
 }
 source(.find_lib())
 
-USAGE <- '
+USAGE <- tk_t('
 02_enrich_gsea.R —— GSEA（全部基因按 logFC 排序后做富集，不做任何筛选）
 
 输入：
@@ -73,7 +84,7 @@ USAGE <- '
 示例：
   bash run_enrich.sh 02_enrich_gsea.R --deg=GSE62452_T_all.csv --species=human \\
     --outdir=./enrich --gmt_sets=H --plot=TRUE
-'
+')
 
 opt <- parse_args()
 if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
@@ -102,7 +113,7 @@ if (geo_mode) {
   if (!("outdir" %in% names(opt)) && !is.null(geo$dir)) opt$outdir <- file.path(geo$dir, "enrich")
 }
 if (is.null(deg_path)) {
-  stop("必须给 --geo_dir=（从 GEO 差异分析接手）或 --deg=<含全部基因的差异分析表>。",
+  stop(tk_t("必须给 --geo_dir=（从 GEO 差异分析接手）或 --deg=<含全部基因的差异分析表>。"),
        call. = FALSE)
 }
 outdir <- oa(opt, "outdir", outdir)
@@ -135,21 +146,21 @@ dir_create(outdir)
 start_log(file.path(outdir, paste0(prefix, "_02_GSEA.log")))
 on.exit(close_log(), add = TRUE)
 
-print_banner("02_enrich_gsea.R", "GSEA（全部基因按排序值富集）")
+print_banner("02_enrich_gsea.R", tk_t("GSEA（全部基因按排序值富集）"))
 print_args(opt)
 if (!is.null(geo)) print_geo_handoff(geo)
 check_env()
 note("")
 
 for (p in c("clusterProfiler", "fgsea")) {
-  if (!requireNamespace(p, quietly = TRUE)) stop("缺少 R 包：", p, call. = FALSE)
+  if (!requireNamespace(p, quietly = TRUE)) stop(tk_t("缺少 R 包："), p, call. = FALSE)
 }
 suppressPackageStartupMessages({ library(clusterProfiler) })
 set.seed(seed)
-note("随机种子已固定：", seed, "（fgsea 的 P 值依赖置换，不固定则不可复现）")
+note(tk_t("随机种子已固定："), seed, tk_t("（fgsea 的 P 值依赖置换，不固定则不可复现）"))
 
 ## ---- 读表 & 建排序向量 ----------------------------------------------------
-deg <- read_table_robust(deg_path, "差异分析表")
+deg <- read_table_robust(deg_path, tk_t("差异分析表"))
 gene_col <- pick_gene_col(deg, oa(opt, "gene_col", NULL))
 stat_col <- oa(opt, "stat_col", NULL)
 if (is.null(stat_col) || !nzchar(stat_col)) {
@@ -157,16 +168,16 @@ if (is.null(stat_col) || !nzchar(stat_col)) {
                        c("logfc", "log2fc", "log2foldchange", "stat", "t", "zscore", "wald"))
 }
 if (is.na(stat_col) || is.na(gene_col)) {
-  stop("无法识别基因列或排序列，请用 --gene_col / --logfc_col 指定。\n可用列名：",
+  stop(tk_t("无法识别基因列或排序列，请用 --gene_col / --logfc_col 指定。\n可用列名："),
        paste(names(deg), collapse = ", "), call. = FALSE)
 }
-note("[输入] ", basename(deg_path), "  ", nrow(deg), " 行")
-note("[基因列] ", gene_col, "   [排序列] ", stat_col, "（**不做任何筛选**）")
+note(tk_t("[输入] "), basename(deg_path), "  ", nrow(deg), tk_t(" 行"))
+note(tk_t("[基因列] "), gene_col, tk_t("   [排序列] "), stat_col, tk_t("（**不做任何筛选**）"))
 
 g <- as.character(deg[[gene_col]])
 s <- suppressWarnings(as.numeric(deg[[stat_col]]))
 ok <- !is.na(g) & nzchar(g) & !is.na(s) & is.finite(s)
-if (sum(!ok)) note(sprintf("剔除 %d 行（基因名为空或排序值为 NA/Inf）", sum(!ok)))
+if (sum(!ok)) note(sprintf(tk_t("剔除 %d 行（基因名为空或排序值为 NA/Inf）"), sum(!ok)))
 g <- g[ok]; s <- s[ok]
 
 ## 重复基因：默认保留 |stat| 最大的一条
@@ -175,14 +186,14 @@ if (length(dupg)) {
   keep <- order(-abs(s))
   g2 <- g[keep]; s2 <- s[keep]
   first <- !duplicated(g2)
-  note(sprintf("重复基因 %d 个，保留 |%s| 最大的一条", length(dupg), stat_col))
+  note(sprintf(tk_t("重复基因 %d 个，保留 |%s| 最大的一条"), length(dupg), stat_col))
   g <- g2[first]; s <- s2[first]
 }
 
 gl <- setNames(s, g)
 gl <- sort(gl, decreasing = TRUE)
-if (anyDuplicated(names(gl))) stop("排序向量仍有重复基因名，请检查 --gene_col。", call. = FALSE)
-note(sprintf("排序向量：%d 个基因，范围 %.3f ~ %.3f，中位数 %.3f",
+if (anyDuplicated(names(gl))) stop(tk_t("排序向量仍有重复基因名，请检查 --gene_col。"), call. = FALSE)
+note(sprintf(tk_t("排序向量：%d 个基因，范围 %.3f ~ %.3f，中位数 %.3f"),
              length(gl), min(gl), max(gl), stats::median(gl)))
 writeLines(sprintf("%s\t%.6f", names(gl), as.numeric(gl)),
            file.path(outdir, paste0(prefix, "_GSEA_ranked_list.txt")), useBytes = TRUE)
@@ -196,7 +207,7 @@ if (need_entrez && id_type != "ENTREZID") {
     try(clusterProfiler::bitr(names(gl), fromType = id_type, toType = "ENTREZID",
                               OrgDb = orgdb, drop = TRUE), silent = TRUE)))
   if (inherits(res, "try-error") || !nrow(res)) {
-    stop("ID 转换失败：一个基因都没转成 ENTREZID。检查 --id_type / --species。", call. = FALSE)
+    stop(tk_t("ID 转换失败：一个基因都没转成 ENTREZID。检查 --id_type / --species。"), call. = FALSE)
   }
   res <- res[!duplicated(res[[id_type]]), , drop = FALSE]
   sym_map <- setNames(as.character(res[[id_type]]), as.character(res$ENTREZID))
@@ -204,7 +215,7 @@ if (need_entrez && id_type != "ENTREZID") {
   names(v) <- as.character(res$ENTREZID)
   v <- v[!is.na(v)]
   glE <- sort(v, decreasing = TRUE)
-  note(sprintf("ENTREZID 版排序向量：%d / %d（丢失 %d）",
+  note(sprintf(tk_t("ENTREZID 版排序向量：%d / %d（丢失 %d）"),
                length(glE), length(gl), length(gl) - length(glE)))
 } else if (id_type == "ENTREZID") {
   glE <- gl
@@ -263,10 +274,10 @@ if (run_go) {
       silent = TRUE))
     d <- to_df(r, o)
     if (!is.null(d)) {
-      note(sprintf("  GO:%-3s 被检验 %5d 条，显著 %4d 条", o, nrow(d), sum(d$sig)))
+      note(sprintf(tk_t("  GO:%-3s 被检验 %5d 条，显著 %4d 条"), o, nrow(d), sum(d$sig)))
       gs[[o]] <- d
     } else {
-      note(sprintf("  GO:%-3s 无结果", o))
+      note(sprintf(tk_t("  GO:%-3s 无结果"), o))
     }
   }
   if (length(gs)) {
@@ -292,7 +303,7 @@ if (kegg_mode != "none" && !is.null(glE)) {
                                eps = eps, nPermSimple = nperm, seed = TRUE),
       silent = TRUE))
     if (inherits(ek, "try-error")) {
-      note("  KEGG 在线 GSEA 失败：", attr(ek, "condition")$message)
+      note(tk_t("  KEGG 在线 GSEA 失败："), attr(ek, "condition")$message)
       ek <- NULL
     }
   }
@@ -309,12 +320,12 @@ if (kegg_mode != "none" && !is.null(glE)) {
                               eps = eps, nPermSimple = nperm, seed = TRUE),
         silent = TRUE))
       dk <- to_df(r, "KEGG", "KEGG"); kegg_src <- "gmt(MSigDB KEGG_LEGACY)"
-      note("  ⚠ 回退到 MSigDB 的 KEGG 子集（KEGG_LEGACY，186 条），",
-           "不含 PI3K-Akt / TNF 通路。")
+      note(tk_t("  ⚠ 回退到 MSigDB 的 KEGG 子集（KEGG_LEGACY，186 条），"),
+           tk_t("不含 PI3K-Akt / TNF 通路。"))
     }
   }
   if (!is.null(dk)) {
-    note(sprintf("  KEGG[%s] 被检验 %5d 条，显著 %4d 条", kegg_src, nrow(dk), sum(dk$sig)))
+    note(sprintf(tk_t("  KEGG[%s] 被检验 %5d 条，显著 %4d 条"), kegg_src, nrow(dk), sum(dk$sig)))
     res_all$KEGG <- dk
     write_csv_out(dk, file.path(outdir, paste0(prefix, "_GSEA_KEGG.csv")))
     write_csv_out(dk[dk$sig, , drop = FALSE],
@@ -342,7 +353,7 @@ if (length(gmt_tokens) || length(gmt_files)) {
       d$collection <- cm$collection[match(d$ID, cm$term)]
       d$ONTOLOGY <- d$collection
       d <- gsea_sig_mark(d, sig_p, sig_padj)
-      note(sprintf("  MSigDB 被检验 %5d 条，显著 %4d 条", nrow(d), sum(d$sig)))
+      note(sprintf(tk_t("  MSigDB 被检验 %5d 条，显著 %4d 条"), nrow(d), sum(d$sig)))
       res_all$GMT <- d
       write_csv_out(d, file.path(outdir, paste0(prefix, "_GSEA_GMT.csv")))
       write_csv_out(d[d$sig, , drop = FALSE],
@@ -351,13 +362,13 @@ if (length(gmt_tokens) || length(gmt_files)) {
   }
 }
 
-if (!length(res_all)) stop("三个分支都没有产出任何 GSEA 结果，检查输入。", call. = FALSE)
+if (!length(res_all)) stop(tk_t("三个分支都没有产出任何 GSEA 结果，检查输入。"), call. = FALSE)
 saveRDS(res_all, file.path(outdir, paste0(prefix, "_GSEA_results.rds")))
 
 ## ---- 汇总 -----------------------------------------------------------------
 note("")
 note(strrep("=", 72))
-note("GSEA 汇总（sig: pvalue<=", sig_p, " & p.adjust<=", sig_padj, "）")
+note(tk_t("GSEA 汇总（sig: pvalue<="), sig_p, " & p.adjust<=", sig_padj, "）")
 note(strrep("=", 72))
 sm <- do.call(rbind, lapply(names(res_all), function(k) {
   d <- res_all[[k]]
@@ -388,7 +399,7 @@ if (do_plot) {
   })
   parts2 <- parts2[!vapply(parts2, is.null, TRUE)]
   if (!length(parts2)) {
-    note("所有分支都没有显著基因集，跳过条形图（可放宽 --pvalue / --padj）。")
+    note(tk_t("所有分支都没有显著基因集，跳过条形图（可放宽 --pvalue / --padj）。"))
   } else {
     all <- do.call(rbind, parts2)
     all$NES <- suppressWarnings(as.numeric(all$NES))
@@ -415,7 +426,7 @@ if (do_plot) {
       f <- file.path(outdir, paste0(prefix, "_GSEA_top_NES.", ext))
       if (ext == "pdf") ggplot2::ggsave(f, p, width = 9, height = max(3, 0.26 * nrow(top) + 1.6))
       else ggplot2::ggsave(f, p, width = 9, height = max(3, 0.26 * nrow(top) + 1.6), dpi = 300)
-      note("已出图：", f)
+      note(tk_t("已出图："), f)
     }
   }
 }
@@ -424,7 +435,7 @@ if (do_plot) {
 if (curve_n > 0) {
   need <- c("enrichplot")
   if (!requireNamespace(need, quietly = TRUE)) {
-    note("缺 enrichplot，跳过 --curve。")
+    note(tk_t("缺 enrichplot，跳过 --curve。"))
   } else {
     for (k in names(res_all)) {
       d <- res_all[[k]][res_all[[k]]$sig, , drop = FALSE]
@@ -444,11 +455,12 @@ if (curve_n > 0) {
         if (!inherits(pp, "try-error")) print(pp)
       }
       grDevices::dev.off()
-      note("已出图：", f)
+      note(tk_t("已出图："), f)
     }
   }
 }
 
 note("")
-note("产出目录：", normalizePath(outdir, mustWork = FALSE))
-note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+note(tk_t("产出目录："), normalizePath(outdir, mustWork = FALSE))
+note(tk_t("耗时："), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
+

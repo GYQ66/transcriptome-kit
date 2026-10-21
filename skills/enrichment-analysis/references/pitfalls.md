@@ -1,3 +1,5 @@
+[简体中文](pitfalls.md) | [English](pitfalls.en.md)
+
 # 踩坑手册（改脚本前先读）
 
 开发环境：Windows + 中文用户名（第 1~2 节的坑主要在这类机器上踩出来）。

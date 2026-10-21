@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # lib_string_common.R —— string-ppi-network 公共库
 #
@@ -100,7 +111,7 @@ rule <- function(ch = "-", n = 72) msg(strrep(ch, n))
 #   三种输入，优先级：--table  >  --genes_file(+--logfc_file)  >  --genes(+--logfc)
 # ---------------------------------------------------------------------------
 read_table_any <- function(path, header = TRUE) {
-  if (!file.exists(path)) stop("找不到输入文件: ", path)
+  if (!file.exists(path)) stop(tk_t("找不到输入文件: "), path)
   l1 <- readLines(path, n = 1, warn = FALSE)
   sep <- if (grepl("\t", l1)) "\t" else if (grepl(",", l1)) "," else "\t"
   df <- tryCatch(
@@ -112,7 +123,7 @@ read_table_any <- function(path, header = TRUE) {
     df <- tryCatch(
       utils::read.csv(path, header = header, check.names = FALSE,
                       stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM"),
-      error = function(e) stop("读不了输入文件: ", path, " — ", conditionMessage(e))
+      error = function(e) stop(tk_t("读不了输入文件: "), path, " — ", conditionMessage(e))
     )
   }
   df
@@ -131,7 +142,7 @@ LOGFC_HEADERS <- c("logFC", "log2FC", "log2FoldChange", "logfc", "log2_fold_chan
 read_gene_file <- function(path, gene_col = "") {
   raw <- readLines(path, warn = FALSE, encoding = "UTF-8")
   raw <- raw[nzchar(trimws(raw))]
-  if (!length(raw)) stop("基因文件是空的: ", path)
+  if (!length(raw)) stop(tk_t("基因文件是空的: "), path)
 
   # b) 单行多基因
   if (length(raw) == 1 && grepl("[,\t;]", raw)) {
@@ -140,7 +151,7 @@ read_gene_file <- function(path, gene_col = "") {
   # a) 无逗号/制表符 -> 纯列表
   if (!grepl("[,\t]", raw[1])) {
     if (nzchar(gene_col) && !(tolower(gene_col) %in% GENE_HEADERS))
-      stop("--gene_col=", gene_col, " 与纯文本基因列表冲突（该文件只有一列）")
+      stop("--gene_col=", gene_col, tk_t(" 与纯文本基因列表冲突（该文件只有一列）"))
     drop1 <- tolower(trimws(raw[1])) %in% GENE_HEADERS
     g <- trimws(raw[if (drop1) -1 else TRUE])
     return(g[nzchar(g)])
@@ -153,7 +164,7 @@ read_gene_file <- function(path, gene_col = "") {
       df2 <- read_table_any(path, header = FALSE)
       return(trimws(as.character(df2[[1]])))
     }
-    stop("基因文件里找不到基因名列，请用 --gene_col= 指定。现有列: ",
+    stop(tk_t("基因文件里找不到基因名列，请用 --gene_col= 指定。现有列: "),
          paste(names(df), collapse = ", "))
   }
   g <- trimws(as.character(df[[gc]]))
@@ -179,7 +190,7 @@ build_gene_table <- function(p) {
       df <- read_table_any(p$table, header = FALSE)
       gcol <- names(df)[1]
     }
-    if (is.null(gcol)) stop("--table 里找不到基因名列，请用 --gene_col= 指定。现有列: ",
+    if (is.null(gcol)) stop(tk_t("--table 里找不到基因名列，请用 --gene_col= 指定。现有列: "),
                             paste(names(df), collapse = ", "))
     genes <- trimws(as.character(df[[gcol]]))
     lcol <- if (nzchar(p$logfc_col)) p$logfc_col else pick_col(df, LOGFC_HEADERS)
@@ -194,10 +205,10 @@ build_gene_table <- function(p) {
     if (nzchar(p$logfc_file)) {
       df2 <- read_table_any(p$logfc_file)
       lcol <- if (nzchar(p$logfc_col)) p$logfc_col else pick_col(df2, LOGFC_HEADERS)
-      if (is.null(lcol)) stop("--logfc_file 里找不到 logFC 列，请用 --logfc_col= 指定")
+      if (is.null(lcol)) stop(tk_t("--logfc_file 里找不到 logFC 列，请用 --logfc_col= 指定"))
       v <- suppressWarnings(as.numeric(as.character(df2[[lcol]])))
-      if (length(v) != length(genes)) stop("--logfc_file 行数 (", length(v),
-                                           ") 与基因数 (", length(genes), ") 不一致")
+      if (length(v) != length(genes)) stop(tk_t("--logfc_file 行数 ("), length(v),
+                                           tk_t(") 与基因数 ("), length(genes), tk_t(") 不一致"))
       logfc <- v
     } else {
       logfc <- rep(NA_real_, length(genes))
@@ -206,15 +217,15 @@ build_gene_table <- function(p) {
   }
   # 情况 C：--genes 内联（+ 可选 --logfc 内联）
   genes <- csv_vec(p$genes)
-  if (length(genes) == 0) stop("必须用 --genes= / --genes_file= / --table= 之一提供基因列表")
+  if (length(genes) == 0) stop(tk_t("必须用 --genes= / --genes_file= / --table= 之一提供基因列表"))
   lf <- num_vec(p$logfc, numeric(0))
   if (length(lf) == 0) {
     logfc <- rep(NA_real_, length(genes))
   } else if (length(lf) == length(genes)) {
     logfc <- lf
   } else {
-    stop("--logfc 个数 (", length(lf), ") 与 --genes 个数 (", length(genes),
-         ") 不一致。两个向量必须一一对应。")
+    stop(tk_t("--logfc 个数 ("), length(lf), tk_t(") 与 --genes 个数 ("), length(genes),
+         tk_t(") 不一致。两个向量必须一一对应。"))
   }
   data.frame(gene = genes, logFC = logfc, stringsAsFactors = FALSE)
 }
@@ -312,8 +323,8 @@ normalize_edges <- function(edges, score_col = c("combined_score", "score", "com
   fcol <- intersect(c("from", "stringId_A", "protein1", "item_id_a"), cn)[1]
   tcol <- intersect(c("to", "stringId_B", "protein2", "item_id_b"), cn)[1]
   scol <- intersect(score_col, cn)[1]
-  if (is.na(fcol) || is.na(tcol)) stop("边表缺少 from/to 列，现有列: ", paste(cn, collapse = ", "))
-  if (is.na(scol)) stop("边表缺少置信度列，现有列: ", paste(cn, collapse = ", "))
+  if (is.na(fcol) || is.na(tcol)) stop(tk_t("边表缺少 from/to 列，现有列: "), paste(cn, collapse = ", "))
+  if (is.na(scol)) stop(tk_t("边表缺少置信度列，现有列: "), paste(cn, collapse = ", "))
   d <- data.frame(
     from = as.character(edges[[fcol]]),
     to = as.character(edges[[tcol]]),
@@ -338,7 +349,7 @@ normalize_edges <- function(edges, score_col = c("combined_score", "score", "com
 build_palette <- function(name, custom = "", n = 7) {
   if (nzchar(custom)) {
     cols <- csv_vec(custom)
-    if (length(cols) == 0) stop("--colors= 解析不到颜色")
+    if (length(cols) == 0) stop(tk_t("--colors= 解析不到颜色"))
     return(cols)
   }
   name <- tolower(name)
@@ -369,7 +380,7 @@ build_palette <- function(name, custom = "", n = 7) {
   cols <- tryCatch(grDevices::hcl.colors(n, palette = hcl_name),
                    error = function(e) NULL)
   if (is.null(cols)) {
-    msg("[warn] 未知配色 '", name, "'，回退到 nature 配色。可用：nature/viridis/plasma/",
+    msg(tk_t("[warn] 未知配色 '"), name, tk_t("'，回退到 nature 配色。可用：nature/viridis/plasma/"),
         "rdbu/bluered2/spectral/bluyl/blues/reds/greens/purples/magma/inferno")
     return(c("#08306B", "#2171B5", "#1F9BCD", "#41B6C4", "#7FCDBB", "#C7E9B4", "#FFFFCC"))
   }
@@ -394,8 +405,8 @@ normalize_formats <- function(fmt_raw, always = c("pdf", "png", "svg")) {
   known <- req[req %in% c("pdf", "png", "svg")]
   unknown <- setdiff(req, c("pdf", "png", "svg"))
   if (length(unknown))
-    msg("[warn] 未知输出格式 '", paste(unknown, collapse = ","),
-        "'，已忽略（只支持 pdf/png/svg；三种格式始终输出）")
+    msg(tk_t("[warn] 未知输出格式 '"), paste(unknown, collapse = ","),
+        tk_t("'，已忽略（只支持 pdf/png/svg；三种格式始终输出）"))
   unique(c(always, known))
 }
 
@@ -422,7 +433,7 @@ open_dev <- function(path, fmt, width, height, dpi) {
   } else if (fmt == "pdf") {
     grDevices::pdf(path, width = width, height = height, useDingbats = FALSE)
   } else {
-    stop("未知输出格式 '", fmt, "'（只支持 pdf/png/svg；normalize_formats 应先过滤）")
+    stop(tk_t("未知输出格式 '"), fmt, tk_t("'（只支持 pdf/png/svg；normalize_formats 应先过滤）"))
   }
   invisible(path)
 }
@@ -440,16 +451,16 @@ save_plot_formats <- function(plot, outdir, prefix, stem, formats, width, height
       print(plot)
     }, error = function(e) {
       ok <<- FALSE
-      msg("[error] 出图失败 (", f, ") : ", conditionMessage(e))
+      msg(tk_t("[error] 出图失败 ("), f, ") : ", conditionMessage(e))
     }, finally = {
       if (grDevices::dev.cur() > 1) grDevices::dev.off()
     })
     if (ok && file.exists(fig) && file.size(fig) > 0) {
       outs <- c(outs, fig)
-      msg("已出图            : ", normalizePath(fig, mustWork = FALSE),
+      msg(tk_t("已出图            : "), normalizePath(fig, mustWork = FALSE),
           "  (", format(file.size(fig), big.mark = ","), " bytes)")
     } else {
-      msg("[error] 产物缺失或为空: ", fig)
+      msg(tk_t("[error] 产物缺失或为空: "), fig)
     }
   }
   outs
@@ -467,3 +478,4 @@ write_run_params <- function(path, p) {
   }
   writeLines(lines, path)
 }
+

@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## 04_enrich_summary.R —— 把全部显著通路「统计 + 归纳」成功能大类
 ##
@@ -35,12 +46,12 @@ t0 <- Sys.time()
   cand <- c(cand, file.path(.get_script_dir(), "lib_enrich_common.R"),
             file.path(getwd(), "lib_enrich_common.R"))
   for (p in unique(cand)) if (file.exists(p)) return(p)
-  stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
-       "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
+  stop(tk_t("找不到 lib_enrich_common.R。已试：\n  "), paste(unique(cand), collapse = "\n  "),
+       tk_t("\n请用 run_enrich.sh 启动本脚本。"), call. = FALSE)
 }
 source(.find_lib())
 
-USAGE <- '
+USAGE <- tk_t('
 04_enrich_summary.R —— 全部显著通路的功能归纳（统计 + 归类 + 去冗余）
 
 输入：
@@ -70,7 +81,7 @@ USAGE <- '
 示例：
   bash run_enrich.sh 04_enrich_summary.R --in_dir=./enrich --prefix=GSE62452_T \\
     --direction=all,up,down --p_type=p --p=0.05
-'
+')
 
 opt <- parse_args()
 if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
@@ -80,7 +91,7 @@ if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
 in_dir <- oa(opt, "in_dir", NULL)
 prefix <- oa(opt, "prefix", NULL)
 if (is.null(in_dir) || is.null(prefix)) {
-  stop("必须给 --in_dir=<ORA 输出目录> 与 --prefix=<前缀>。", call. = FALSE)
+  stop(tk_t("必须给 --in_dir=<ORA 输出目录> 与 --prefix=<前缀>。"), call. = FALSE)
 }
 directions <- oa_list(opt, "direction", c("all"))
 dbs        <- toupper(oa_list(opt, "db", c("GO", "KEGG", "GMT")))
@@ -95,7 +106,7 @@ dir_create(outdir)
 start_log(file.path(outdir, paste0(prefix, "_04_summary.log")))
 on.exit(close_log(), add = TRUE)
 
-print_banner("04_enrich_summary.R", "显著通路的功能归纳")
+print_banner("04_enrich_summary.R", tk_t("显著通路的功能归纳"))
 print_args(opt)
 note("")
 
@@ -107,14 +118,14 @@ thr_col <- switch(p_type,
                   sig = "sig",
                   NA_character_)
 if (is.na(thr_col)) {
-  stop("--p_type 只能是 padj / p / qvalue / sig，收到：", p_type, call. = FALSE)
+  stop(tk_t("--p_type 只能是 padj / p / qvalue / sig，收到："), p_type, call. = FALSE)
 }
-note(sprintf("显著口径：%s <= %s%s", thr_col, p_thr,
-             if (p_type == "padj") "（想按原始 p 就用 --p_type=p）" else ""))
+note(sprintf(tk_t("显著口径：%s <= %s%s"), thr_col, p_thr,
+             if (p_type == "padj") tk_t("（想按原始 p 就用 --p_type=p）") else ""))
 
 ## ---- 规则表 ---------------------------------------------------------------
 rules <- load_func_rules(rules_path)
-note(sprintf("功能分类规则表：%s（%d 条规则，%d 个功能大类，按顺序先匹配到的优先）",
+note(sprintf(tk_t("功能分类规则表：%s（%d 条规则，%d 个功能大类，按顺序先匹配到的优先）"),
              attr(rules, "path"), nrow(rules), length(unique(rules$category))))
 write_csv_out(rules, file.path(outdir, paste0(prefix, "_func_rules_used.tsv")), row_names = FALSE)
 
@@ -190,12 +201,12 @@ report_blocks <- list()
 for (d in directions) {
   parts <- lapply(dbs, function(db) {
     x <- read_one(db, d)
-    if (is.null(x)) { note("  [", d, "] ", db, "：没有文件，跳过"); return(NULL) }
+    if (is.null(x)) { note("  [", d, "] ", db, tk_t("：没有文件，跳过")); return(NULL) }
     norm(x)
   })
   parts <- parts[!vapply(parts, is.null, TRUE)]
   if (!length(parts)) {
-    note("⚠ 方向 ", d, " 一个库都没读到，跳过。")
+    note(tk_t("⚠ 方向 "), d, tk_t(" 一个库都没读到，跳过。"))
     next
   }
   dat <- do.call(rbind, parts)
@@ -204,7 +215,7 @@ for (d in directions) {
   ## 过滤
   if (thr_col == "sig") {
     if (!"sig" %in% names(dat)) {
-      stop("表里没有 sig 列，无法用 --p_type=sig。", call. = FALSE)
+      stop(tk_t("表里没有 sig 列，无法用 --p_type=sig。"), call. = FALSE)
     }
     v <- as.logical(dat$sig)
   } else {
@@ -215,15 +226,15 @@ for (d in directions) {
 
   note("")
   note(strrep("-", 72))
-  note(sprintf("方向 [%s]：被检验 %d 条 -> 通过 %s<=%s 的 %d 条", d, n_all, thr_col, p_thr, nrow(sig)))
+  note(sprintf(tk_t("方向 [%s]：被检验 %d 条 -> 通过 %s<=%s 的 %d 条"), d, n_all, thr_col, p_thr, nrow(sig)))
   ## 顺手把"原始 p"口径的数量也报出来，方便对照
   if (thr_col == "p.adjust") {
     n_p <- sum(!is.na(dat$pvalue) & dat$pvalue <= p_thr)
-    note(sprintf("        （同阈值下按原始 pvalue 算是 %d 条；--p_type=p 可切到该口径）", n_p))
+    note(sprintf(tk_t("        （同阈值下按原始 pvalue 算是 %d 条；--p_type=p 可切到该口径）"), n_p))
   }
   note(strrep("-", 72))
   if (!nrow(sig)) {
-    note("没有通过阈值的通路，跳过该方向。")
+    note(tk_t("没有通过阈值的通路，跳过该方向。"))
     next
   }
 
@@ -279,7 +290,7 @@ for (d in directions) {
   top_tab <- top_tab[, c("rank", setdiff(names(top_tab), "rank")), drop = FALSE]
   top_f <- file.path(outdir, sprintf("%s_func_top%d_%s.csv", prefix, as.integer(top_cats), d))
   write_csv_out(top_tab, top_f)
-  note(sprintf("已写出前 %d 大类清单（供查阅）：", as.integer(top_cats)), top_f)
+  note(sprintf(tk_t("已写出前 %d 大类清单（供查阅）："), as.integer(top_cats)), top_f)
 
   ## 报告块
   ## ★「未归类」不是一个功能方向，不能占排名位次 —— 从排名里摘出去单列。
@@ -290,15 +301,15 @@ for (d in directions) {
   add <- function(...) lines <<- c(lines, paste0(...))
   add("")
   add("================================================================================")
-  add(sprintf("【方向 %s】显著通路 %d 条（%s）-> 去冗余后代表通路 %d 条 -> 功能大类 %d 个",
+  add(sprintf(tk_t("【方向 %s】显著通路 %d 条（%s）-> 去冗余后代表通路 %d 条 -> 功能大类 %d 个"),
               d, nrow(sig),
               paste(sprintf("%s %d", names(table(sig$db)), as.integer(table(sig$db))), collapse = " / "),
               sum(sig$representative), nrow(cnt_rank)))
   add("================================================================================")
-  add(sprintf("按通路数量排名前 %d 个功能方向（「未归类」不参与排名，单列在下方）：", nrow(show)))
+  add(sprintf(tk_t("按通路数量排名前 %d 个功能方向（「未归类」不参与排名，单列在下方）："), nrow(show)))
   add("")
-  add(paste0(pad("排名", 6), pad("功能大类", 26), pad("通路数", 8, TRUE),
-             pad("代表数", 8, TRUE), pad("最小p.adjust", 15, TRUE), "  库构成"))
+  add(paste0(pad(tk_t("排名"), 6), pad(tk_t("功能大类"), 26), pad(tk_t("通路数"), 8, TRUE),
+             pad(tk_t("代表数"), 8, TRUE), pad(tk_t("最小p.adjust"), 15, TRUE), tk_t("  库构成")))
   add(strrep("-", 92))
   for (i in seq_len(nrow(show))) {
     r <- show[i, ]
@@ -312,27 +323,27 @@ for (d in directions) {
                "  ", comp))
   }
   if (nrow(cnt_rank) > nrow(show)) {
-    add(sprintf("      （其后还有 %d 个功能方向，完整清单见 *_func_counts_*.csv）",
+    add(sprintf(tk_t("      （其后还有 %d 个功能方向，完整清单见 *_func_counts_*.csv）"),
                 nrow(cnt_rank) - nrow(show)))
   }
   add("")
-  add("每个功能方向的代表通路（按显著性排序前 5 条，完整清单见 *_func_pathways_*.csv）：")
-  if (!nrow(show)) add("  （没有任何通路落进功能方向，全部未归类）")
+  add(tk_t("每个功能方向的代表通路（按显著性排序前 5 条，完整清单见 *_func_pathways_*.csv）："))
+  if (!nrow(show)) add(tk_t("  （没有任何通路落进功能方向，全部未归类）"))
   for (k in show$func_cat) {
     s <- sig[sig$func_cat == k & sig$representative, , drop = FALSE]
     s <- s[order(s$p.adjust), , drop = FALSE]
-    add(sprintf("  ● %s（%d 条通路 / %d 条代表）", k,
+    add(sprintf(tk_t("  ● %s（%d 条通路 / %d 条代表）"), k,
                 show$n_pathways[show$func_cat == k],
                 show$n_representatives[show$func_cat == k]))
     for (j in seq_len(min(5, nrow(s)))) {
-      add(sprintf("      [%s|%s] %-14s %s   p.adj=%s  n=%d  小类:%s",
+      add(sprintf(tk_t("      [%s|%s] %-14s %s   p.adj=%s  n=%d  小类:%s"),
                   s$db[j], s$ONTOLOGY[j], trunc_cn(s$ID[j], 16), s$Description[j],
                   formatC(s$p.adjust[j], format = "e", digits = 2), as.integer(s$Count[j]),
                   s$func_sub[j]))
     }
     extra <- sig[sig$func_cat == k & !sig$representative, , drop = FALSE]
     if (nrow(extra)) {
-      add(sprintf("      （另 %d 条与上面高度重叠，已折叠为冗余）", nrow(extra)))
+      add(sprintf(tk_t("      （另 %d 条与上面高度重叠，已折叠为冗余）"), nrow(extra)))
     }
   }
   ## 未归类：单列，并列出它的前几条，方便判断要不要补规则
@@ -340,20 +351,20 @@ for (d in directions) {
     u <- sig[sig$func_cat == "未归类", , drop = FALSE]
     u <- u[order(u$p.adjust), , drop = FALSE]
     add("")
-    add(sprintf("【未归类】%d 条通路没被任何规则命中（不参与上面的排名）：", nrow(u)))
+    add(sprintf(tk_t("【未归类】%d 条通路没被任何规则命中（不参与上面的排名）："), nrow(u)))
     for (j in seq_len(min(8, nrow(u)))) {
       add(sprintf("      [%s|%s] %-14s %s   p.adj=%s",
                   u$db[j], u$ONTOLOGY[j], trunc_cn(u$ID[j], 16), u$Description[j],
                   formatC(u$p.adjust[j], format = "e", digits = 2)))
     }
-    if (nrow(u) > 8) add(sprintf("      …还有 %d 条，见 *_func_pathways_*.csv", nrow(u) - 8))
-    add("      想让它们归位就编辑 references/functional-rules.tsv 加规则，或用 --rules= 换一份。")
+    if (nrow(u) > 8) add(sprintf(tk_t("      …还有 %d 条，见 *_func_pathways_*.csv"), nrow(u) - 8))
+    add(tk_t("      想让它们归位就编辑 references/functional-rules.tsv 加规则，或用 --rules= 换一份。"))
   }
   report_blocks[[d]] <- lines
   note(paste(lines, collapse = "\n"))
 }
 
-if (!length(all_counts)) stop("所有方向都没有可归纳的通路。检查 --prefix / --direction / 阈值。", call. = FALSE)
+if (!length(all_counts)) stop(tk_t("所有方向都没有可归纳的通路。检查 --prefix / --direction / 阈值。"), call. = FALSE)
 
 ## ---- 汇总 -----------------------------------------------------------------
 ## ★ 以前这里写成 <prefix>_func_counts_all.csv，与「方向=all」的逐方向文件同名，
@@ -365,28 +376,28 @@ write_csv_out(cnt_all, file.path(outdir, paste0(prefix, "_func_counts_by_directi
 foot <- c(
   "",
   "================================================================================",
-  "下一步要你定（本脚本不出图）",
+  tk_t("下一步要你定（本脚本不出图）"),
   "================================================================================",
   "",
-  "  A) 均衡配额出图（03 的默认模式）：整张图固定 20 条，BP/CC/MF/KEGG 各 5 条；",
-  "     某个分类不足配额时，富余名额自动匀给还有存货的分类",
+  tk_t("  A) 均衡配额出图（03 的默认模式）：整张图固定 20 条，BP/CC/MF/KEGG 各 5 条；"),
+  tk_t("     某个分类不足配额时，富余名额自动匀给还有存货的分类"),
   sprintf("     Rscript 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s --mode=even",
           outdir, prefix, directions[1], paste(dbs, collapse = ",")),
-  "     （想改回按排名挑法：--mode=global --top=10 或 --mode=per_ontology --top=5）",
+  tk_t("     （想改回按排名挑法：--mode=global --top=10 或 --mode=per_ontology --top=5）"),
   "",
-  "  B) 只看某一个功能方向：只画上面某一个大类的通路（默认只画代表通路，不重复）",
+  tk_t("  B) 只看某一个功能方向：只画上面某一个大类的通路（默认只画代表通路，不重复）"),
   sprintf("     Rscript 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s \\",
           outdir, prefix, directions[1], paste(dbs, collapse = ",")),
-  sprintf("       --func_csv=%s --category=<功能大类名> --top=0",
+  sprintf(tk_t("       --func_csv=%s --category=<功能大类名> --top=0"),
           file.path(outdir, sprintf("%s_func_pathways_%s.csv", prefix, directions[1]))),
   "",
-  "  说明：--top=0 表示不限制条数；配合默认的 --use_representative=TRUE，",
-  "        同一个功能方向里高度重叠的通路不会重复画。",
-  "        想看该方向全部通路（含冗余）就加 --use_representative=FALSE。",
-  "        A/B 两条命令里的 --direction 可换成 up / down；",
-  "        B 的 --func_csv 也要换成对应方向的 _func_pathways_<方向>.csv。",
+  tk_t("  说明：--top=0 表示不限制条数；配合默认的 --use_representative=TRUE，"),
+  tk_t("        同一个功能方向里高度重叠的通路不会重复画。"),
+  tk_t("        想看该方向全部通路（含冗余）就加 --use_representative=FALSE。"),
+  tk_t("        A/B 两条命令里的 --direction 可换成 up / down；"),
+  tk_t("        B 的 --func_csv 也要换成对应方向的 _func_pathways_<方向>.csv。"),
   "",
-  "★ 归纳完成后请把本报告交给用户，等他选 A 还是 B、选哪个功能大类，再出图。",
+  tk_t("★ 归纳完成后请把本报告交给用户，等他选 A 还是 B、选哪个功能大类，再出图。"),
   "================================================================================",
   "")
 
@@ -394,5 +405,6 @@ out_txt <- file.path(outdir, paste0(prefix, "_func_report.txt"))
 writeLines(c(paste(report_blocks[[1]]), do.call(c, unname(report_blocks[-1])), foot),
            out_txt, useBytes = TRUE)
 note("")
-note("已写出报告：", out_txt)
-note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+note(tk_t("已写出报告："), out_txt)
+note(tk_t("耗时："), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
+

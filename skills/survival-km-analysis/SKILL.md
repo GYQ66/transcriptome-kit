@@ -1,8 +1,14 @@
 ---
 name: survival-km-analysis
-description: 肿瘤/临床 Kaplan-Meier 生存分析的「两级策略」流程。第一级用常规分位值（默认中位值）分组做 log-rank 检验；当 p 值未达阈值（默认 0.05）时，自动改用 survminer::surv_cutpoint 的**最佳截断值**重新分组，并取 p 更小者作为最终方案；输出 KM 曲线（含风险表、中位生存线、HR 与 95% CI）、逐样本分组表与决策记录，另可批量跑整张基因列表。覆盖 TCGA 表达矩阵取样、条码规范化到 12 位 participant ID、肿瘤/正常样本筛选、时间单位（天/月/年）换算、Cox 单因素 HR、maxstat 最佳阈值、survdiff、ggsurvplot。当用户提到 生存分析 / 生存曲线 / KM 曲线 / Kaplan-Meier / log-rank / 预后分析 / 高表达低表达分组 / 最佳截断值 / 最佳阈值 / surv_cutpoint / maxstat / HR / 风险表 / time_LUSC / riskScore 分组 / 批量做生存 时使用。
-agent_created: true
+description: 肿瘤/临床 Kaplan-Meier 生存分析的「两级策略」流程。第一级用常规分位值（默认中位值）分组做 log-rank 检验；当 p 值未达阈值（默认 0.05）时，自动改用 survminer::surv_cutpoint 的**最佳截断值**重新分组，并取 p 更小者作为最终方案；输出 KM 曲线（含风险表、中位生存线、HR 与 95% CI）、逐样本分组表与决策记录，另可批量跑整张基因列表。覆盖 TCGA 表达矩阵取样、条码规范化到 12 位 participant ID、肿瘤/正常样本筛选、时间单位（天/月/年）换算、Cox 单因素 HR、maxstat 最佳阈值、survdiff、ggsurvplot。当用户提到 生存分析 / 生存曲线 / KM 曲线 / Kaplan-Meier / log-rank / 预后分析 / 高表达低表达分组 / 最佳截断值 / 最佳阈值 / surv_cutpoint / maxstat / HR / 风险表 / time_LUSC / riskScore 分组 / 批量做生存 时使用。 Run Kaplan-Meier survival and Cox analyses from expression scores and clinical outcomes.
+metadata:
+  agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # KM 生存分析：常规分组 → 最佳阈值回退
 

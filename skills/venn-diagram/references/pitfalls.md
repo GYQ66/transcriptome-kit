@@ -1,3 +1,5 @@
+[简体中文](pitfalls.md) | [English](pitfalls.en.md)
+
 # Venn 图踩坑手册（VennDiagram 1.8.2 / R 4.5.2 / Windows）
 
 **改动 `01_venn.R` 之前先把这份读完。** 下面每一条都是在本机实测出来的，不是猜的。

@@ -1,5 +1,7 @@
 # transcriptome-kit
 
+[简体中文](README.md) | [English](README.en.md) · [语言设置 / Language](docs/LANGUAGE.md)
+
 **GEO 表达数据与临床样本获取、芯片及 bulk RNA-seq counts 分析和下游可视化技能套件**（Agent Skill Suite）。
 
 技能覆盖：**GEO 数据和临床信息指引 → 芯片或 bulk RNA-seq counts 差异分析 → 富集分析（ORA + GSEA + 美化出图）→ MSigDB 通路检索 → KM 生存分析 → WGCNA 共表达 / 蛋白互作网络 → 韦恩图**。
@@ -24,17 +26,29 @@
 
 ## 安装
 
+### Codex / ChatGPT
+
+```bash
+git clone https://github.com/GYQ66/transcriptome-kit.git
+cd transcriptome-kit
+python install.py --lang=zh
+```
+
+安装完整套件后，在 Codex 新对话中使用 `$transcriptome-kit`。
+默认使用 `~/.agents/skills/transcriptome-kit`；客户端使用其他技能目录时可指定 `--dest`。
+项目级安装、旧版 Codex 路径及 ChatGPT 项目说明接入见 [INSTALL.md](INSTALL.md#codex-安装) 和 [ChatGPT 指南](docs/CHATGPT.md)。
+
 ### 方式一：装进支持 Agent Skills 的客户端（WorkBuddy / Claude Code 等）
 
-把本仓库（或解压后的 zip）里的 `skills/` 下各子目录，复制到客户端的用户级技能目录：
+使用安装器将完整套件放入客户端的技能目录，保留总控、共享启动库和 GMT 数据：
 
 - WorkBuddy：`~/.workbuddy/skills/`（Windows: `C:\Users\<你>\.workbuddy\skills\`）
 - Claude Code：`~/.claude/skills/`
 
 ```bash
-git clone https://github.com/<你的用户名>/transcriptome-kit.git
-mkdir -p ~/.workbuddy/skills
-cp -r transcriptome-kit/skills/* ~/.workbuddy/skills/
+python install.py --dest ~/.workbuddy/skills/transcriptome-kit
+# Claude Code:
+python install.py --dest ~/.claude/skills/transcriptome-kit
 ```
 
 之后在对话里说「帮我分析 GSE62452」「做 RNA-seq counts 差异分析」「给这个 GSE 找临床分组信息」等即可触发。
@@ -98,7 +112,7 @@ python check_env.py
 
 ```
 [1/3] 检查 R …
-  ✗ 未检测到 R（本套件 6 个技能中有 5 个依赖 R）
+  ✗ 未检测到 R（本套件 9 个技能中有 7 个依赖 R）
 
 R 下载地址（cran）：https://cran.r-project.org/bin/windows/base/
 国内镜像（清华）    ：https://mirrors.tuna.tsinghua.edu.cn/CRAN/bin/windows/base/

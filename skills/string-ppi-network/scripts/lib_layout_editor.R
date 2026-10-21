@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # lib_layout_editor.R —— 交互式 PPI 布局编辑器（HTML）生成器
 #
@@ -50,7 +61,7 @@ write_layout_editor_html <- function(path, prefix, nodes, edges, x, y,
     num_json_vec(x), num_json_vec(y))
 
   # ---- HTML 模板 ------------------------------------------------------------
-  html <- r"---(<!DOCTYPE html>
+  html <- tk_t(r"---(<!DOCTYPE html>
 <html lang="zh">
 <head>
 <meta charset="utf-8">
@@ -281,11 +292,13 @@ document.getElementById("btn-fit").addEventListener("click", function () {
 });
 </script>
 </body>
-</html>)---"
+</html>)---")
 
+  if (tk_lang() == "en") html <- sub('<html lang="zh">', '<html lang="en">', html, fixed = TRUE)
   html <- gsub("@@DATA@@", data_json, html, fixed = TRUE)
   con <- file(path, open = "wb")
   on.exit(close(con), add = TRUE)
   writeLines(html, con, useBytes = TRUE)
   invisible(path)
 }
+

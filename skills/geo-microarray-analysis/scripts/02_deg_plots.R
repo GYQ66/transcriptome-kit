@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # 02_deg_plots.R  ——  limma 差异分析 + 热图 + 火山图
 #
@@ -76,14 +87,14 @@ save_figure <- function(plot, file_base, width, height, style = "classic") {
       ggplot2::ggsave(paste0(file_base, ".svg"), plot, width = width, height = height,
                       device = svglite::svglite)
     } else {
-      msg("  ! 未安装 svglite，跳过 SVG 输出 (可选: install.packages('svglite'))；",
-          "矢量图可由 .pdf 替代")
+      msg(tk_t("  ! 未安装 svglite，跳过 SVG 输出 (可选: install.packages('svglite'))；"),
+          tk_t("矢量图可由 .pdf 替代"))
     }
     if (requireNamespace("ragg", quietly = TRUE)) {
       ggplot2::ggsave(paste0(file_base, ".tiff"), plot, width = width, height = height,
                       dpi = 600, device = ragg::agg_tiff)
     } else {
-      msg("  ! 未安装 ragg，跳过 TIFF 输出 (可选: install.packages('ragg'))")
+      msg(tk_t("  ! 未安装 ragg，跳过 TIFF 输出 (可选: install.packages('ragg'))"))
     }
   }
   invisible(NULL)
@@ -100,7 +111,7 @@ parse_args <- function(argv, defaults) {
   defaults
 }
 
-OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
+OPT <- parse_args(tk_args(), list(
   expr = "", clinical = "", group_file = "", group_from = "", group_regex = "",
   group_values = "", group_spec = "", group_keep = "",
   contrast = "", logfc = "1", pval = "0.05",
@@ -115,7 +126,7 @@ OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
 ))
 
 usage <- function() {
-  cat("
+  cat(tk_t("
 02_deg_plots.R —— limma 差异分析 + 热图 + 火山图
 
 用法: Rscript 02_deg_plots.R --expr=<矩阵.csv> [分组方式] [选项]
@@ -178,14 +189,14 @@ usage <- function() {
   <prefix>.RData           expr, group, nrDEG, DEG
   <prefix>_for_enrichment.txt  交接清单 (key=value)，下游 enrichment-analysis 技能
                          用 --geo_dir=<本目录> --geo_prefix=<prefix> 直接读
-")
+"))
   invisible(NULL)
 }
 
 # --list_styles=TRUE: 打印全部风格菜单后直接退出 (供用户挑选, 不画图)
 # 注意: 必须在 help 检查之前 (list_styles 不需要 --expr)
 if (isTRUE(as.logical(OPT$list_styles))) {
-  cat("
+  cat(tk_t("
 ================ 出图风格菜单 ================
 [火山图 --vol_style=]
   same      跟随 --fig_style (默认)
@@ -208,7 +219,7 @@ if (isTRUE(as.logical(OPT$list_styles))) {
 [通用 --fig_style=]
   classic | nature  (决定默认主题与导出格式; nature 额外出 SVG/600dpi TIFF)
 ==============================================
-")
+"))
   quit(save = "no", status = 0L)
 }
 
@@ -216,7 +227,7 @@ if (isTRUE(as.logical(OPT$list_styles))) {
 # 实际交互由调用方 (AI/用户) 完成: 调用方把菜单呈给用户，拿到选择后带
 # --vol_style/--hm_style 重跑。脚本本身不做 stdin 交互 (批处理场景不阻塞)。
 if (isTRUE(as.logical(OPT$ask_style))) {
-  cat("
+  cat(tk_t("
 ================ 请先选择出图风格 ================
 出图前请把风格菜单呈给用户挑选，再带 --vol_style/--hm_style 重跑:
   火山图: same|classic|nature|enhanced|gradient|rainbow|tophits   (--vol_style)
@@ -226,7 +237,7 @@ if (isTRUE(as.logical(OPT$ask_style))) {
   组合  : 不指定时跟随 --fig_style=classic|nature
 完整菜单: --list_styles=TRUE
 ==================================================
-")
+"))
   quit(save = "no", status = 0L)
 }
 
@@ -242,23 +253,23 @@ PREFIX  <- OPT$prefix
 
 ## ---------------------------- 环境自检 --------------------------------------
 if (!dir.exists(tempdir()) || file.access(tempdir(), 2L) != 0L) {
-  stop("R 临时目录不可用: ", tempdir(),
-       "\nWindows 中文用户名机器上的常见故障。启动 R 前先设置纯 ASCII 临时目录:",
-       "\n  bash:        先把 TMP/TEMP/TMPDIR 指向纯 ASCII 目录（run_geo.sh 已自动处理）",
+  stop(tk_t("R 临时目录不可用: "), tempdir(),
+       tk_t("\nWindows 中文用户名机器上的常见故障。启动 R 前先设置纯 ASCII 临时目录:"),
+       tk_t("\n  bash:        先把 TMP/TEMP/TMPDIR 指向纯 ASCII 目录（run_geo.sh 已自动处理）"),
        "\n  PowerShell:  mkdir D:\\Rtmp; $env:TMP='D:\\Rtmp'; $env:TEMP='D:\\Rtmp'; $env:TMPDIR='D:\\Rtmp'")
 }
 
 for (pkg in c("limma", "ggplot2", "pheatmap")) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
-    stop("缺少 R 包: ", pkg, "\n请先安装: install.packages(c('ggplot2','pheatmap')); ",
+    stop(tk_t("缺少 R 包: "), pkg, tk_t("\n请先安装: install.packages(c('ggplot2','pheatmap')); "),
          "BiocManager::install('limma')")
   }
   suppressPackageStartupMessages(library(pkg, character.only = TRUE))
 }
 
 ## ---------------------------- 1. 读表达矩阵 --------------------------------
-msg("[1/5] 读取表达矩阵 ...")
-if (!file.exists(OPT$expr)) stop("找不到表达矩阵: ", OPT$expr)
+msg(tk_t("[1/5] 读取表达矩阵 ..."))
+if (!file.exists(OPT$expr)) stop(tk_t("找不到表达矩阵: "), OPT$expr)
 read_matrix <- function(path) {
   # 不能用 row.names = 1: 基因名可能是字面量 "NA"，会被 na.strings 转成 NA
   # 而报 "missing values in 'row.names' are not allowed"。故先整体读入再单独取行名。
@@ -267,43 +278,43 @@ read_matrix <- function(path) {
   } else {
     read.table(path, header = TRUE, sep = "\t", check.names = FALSE, na.strings = "")
   }
-  if (ncol(d) < 2L) stop("表达矩阵至少需要 2 列（基因名 + 至少 1 个样本）")
+  if (ncol(d) < 2L) stop(tk_t("表达矩阵至少需要 2 列（基因名 + 至少 1 个样本）"))
   rn <- as.character(d[[1]])
   m  <- suppressWarnings(matrix(as.numeric(as.matrix(d[, -1, drop = FALSE])),
                                nrow = nrow(d)))
   rownames(m) <- rn
   colnames(m) <- colnames(d)[-1]
   if (anyNA(rownames(m))) {
-    stop("基因名中有 ", sum(is.na(rownames(m))), " 个 NA，请检查输入矩阵第一列")
+    stop(tk_t("基因名中有 "), sum(is.na(rownames(m))), tk_t(" 个 NA，请检查输入矩阵第一列"))
   }
   m
 }
 expr <- read_matrix(OPT$expr)
 samples <- colnames(expr)
-msg("  ", nrow(expr), " 基因 x ", ncol(expr), " 样本")
+msg("  ", nrow(expr), tk_t(" 基因 x "), ncol(expr), tk_t(" 样本"))
 
 ## ------------------------------ 2. 分组 ------------------------------------
-msg("[2/5] 构建分组 ...")
+msg(tk_t("[2/5] 构建分组 ..."))
 build_group <- function() {
   # D) 命令行内联分组: 组名=样本1,样本2;组名2=样本3
   if (nzchar(OPT$group_spec)) {
     parts <- trimws(strsplit(OPT$group_spec, ";", fixed = TRUE)[[1]])
     parts <- parts[nzchar(parts)]
-    if (!length(parts)) stop("--group_spec 解析为空，正确形式: A=GSM1,GSM2;B=GSM3")
+    if (!length(parts)) stop(tk_t("--group_spec 解析为空，正确形式: A=GSM1,GSM2;B=GSM3"))
     g <- rep(NA_character_, length(samples))
     for (p in parts) {
       kv <- strsplit(p, "=", fixed = TRUE)[[1]]
-      if (length(kv) < 2L) stop("--group_spec 每段必须是 '组名=样本1,样本2'，收到: ", p)
+      if (length(kv) < 2L) stop(tk_t("--group_spec 每段必须是 '组名=样本1,样本2'，收到: "), p)
       gname <- trimws(kv[1])
       sms <- trimws(strsplit(paste(kv[-1L], collapse = "="), ",", fixed = TRUE)[[1]])
       sms <- sms[nzchar(sms)]
       idx <- match(sms, samples)
       if (all(is.na(idx))) {
-        stop("分组 '", gname, "' 的样本名与表达矩阵列名无一匹配: ",
+        stop(tk_t("分组 '"), gname, tk_t("' 的样本名与表达矩阵列名无一匹配: "),
              paste(sms, collapse = ", "))
       }
       if (any(is.na(idx))) {
-        msg("  ! 分组 '", gname, "' 中 ", sum(is.na(idx)), " 个样本未匹配，已忽略: ",
+        msg(tk_t("  ! 分组 '"), gname, tk_t("' 中 "), sum(is.na(idx)), tk_t(" 个样本未匹配，已忽略: "),
                 paste(sms[is.na(idx)], collapse = ", "))
       }
       g[idx[!is.na(idx)]] <- gname
@@ -314,37 +325,37 @@ build_group <- function() {
   if (nzchar(OPT$group_values)) {
     g <- trimws(strsplit(OPT$group_values, ",")[[1]])
     if (length(g) != length(samples)) {
-      stop("--group_values 有 ", length(g), " 个，表达矩阵有 ", length(samples), " 列，数量不匹配")
+      stop(tk_t("--group_values 有 "), length(g), tk_t(" 个，表达矩阵有 "), length(samples), tk_t(" 列，数量不匹配"))
     }
     return(g)
   }
   # A) 分组文件
   if (nzchar(OPT$group_file)) {
-    if (!file.exists(OPT$group_file)) stop("找不到分组文件: ", OPT$group_file)
+    if (!file.exists(OPT$group_file)) stop(tk_t("找不到分组文件: "), OPT$group_file)
     g1 <- read.csv(OPT$group_file, header = TRUE,  check.names = FALSE)
     g0 <- read.csv(OPT$group_file, header = FALSE, check.names = FALSE)
     g  <- if (sum(samples %in% g1[[1]]) >= sum(samples %in% g0[[1]])) g1 else g0
     idx <- match(samples, as.character(g[[1]]))
-    if (all(is.na(idx))) stop("分组文件第一列与表达矩阵样本名无一匹配。")
+    if (all(is.na(idx))) stop(tk_t("分组文件第一列与表达矩阵样本名无一匹配。"))
     return(as.character(g[[2]])[idx])
   }
   # B) 临床表 + 正则
   if (nzchar(OPT$group_from)) {
-    if (!nzchar(OPT$clinical)) stop("使用 --group_from 时必须同时给 --clinical")
-    if (!file.exists(OPT$clinical)) stop("找不到临床信息文件: ", OPT$clinical)
+    if (!nzchar(OPT$clinical)) stop(tk_t("使用 --group_from 时必须同时给 --clinical"))
+    if (!file.exists(OPT$clinical)) stop(tk_t("找不到临床信息文件: "), OPT$clinical)
     cl <- read.csv(OPT$clinical, header = TRUE, check.names = FALSE, row.names = 1)
     if (!OPT$group_from %in% colnames(cl)) {
-      stop("临床表中无列 '", OPT$group_from, "'，可选: ", paste(colnames(cl), collapse = ", "))
+      stop(tk_t("临床表中无列 '"), OPT$group_from, tk_t("'，可选: "), paste(colnames(cl), collapse = ", "))
     }
     v <- as.character(cl[[OPT$group_from]])
     v <- v[match(samples, rownames(cl))]
     if (nzchar(OPT$group_regex)) {
       v <- sub(OPT$group_regex, "\\1", v)
-      msg("  正则 '", OPT$group_regex, "' 提取结果: ", paste(unique(v), collapse = ", "))
+      msg(tk_t("  正则 '"), OPT$group_regex, tk_t("' 提取结果: "), paste(unique(v), collapse = ", "))
     }
     return(trimws(v))
   }
-  stop("必须指定分组方式: --group_file / (--clinical + --group_from) / --group_values")
+  stop(tk_t("必须指定分组方式: --group_file / (--clinical + --group_from) / --group_values"))
 }
 
 group <- build_group()
@@ -352,22 +363,22 @@ group <- build_group()
 # 剔除未分组样本
 drop <- is.na(group) | !nzchar(group) | group %in% c("NA", "NULL")
 if (any(drop)) {
-  msg("  ! 剔除未分组样本 ", sum(drop), " 个: ", paste(samples[drop], collapse = ", "))
+  msg(tk_t("  ! 剔除未分组样本 "), sum(drop), tk_t(" 个: "), paste(samples[drop], collapse = ", "))
   expr <- expr[, !drop, drop = FALSE]; group <- group[!drop]; samples <- colnames(expr)
 }
 # 只保留指定分组 (分组多于 2 个时用来挑出要对比的两组)
 if (nzchar(OPT$group_keep)) {
   keepg <- trimws(strsplit(OPT$group_keep, ",", fixed = TRUE)[[1]])
   miss  <- setdiff(keepg, unique(group))
-  if (length(miss)) stop("--group_keep 中的 '", paste(miss, collapse = ","),
-                         "' 不在分组中。可用: ", paste(sort(unique(group)), collapse = ", "))
+  if (length(miss)) stop(tk_t("--group_keep 中的 '"), paste(miss, collapse = ","),
+                         tk_t("' 不在分组中。可用: "), paste(sort(unique(group)), collapse = ", "))
   dropg <- !(group %in% keepg)
   if (any(dropg)) {
-    msg("  ! 按 --group_keep 剔除 ", sum(dropg), " 个样本")
+    msg(tk_t("  ! 按 --group_keep 剔除 "), sum(dropg), tk_t(" 个样本"))
     expr <- expr[, !dropg, drop = FALSE]; group <- group[!dropg]; samples <- colnames(expr)
   }
 }
-if (length(unique(group)) < 2L) stop("有效分组少于 2 个，无法做差异分析。")
+if (length(unique(group)) < 2L) stop(tk_t("有效分组少于 2 个，无法做差异分析。"))
 
 # 把样本->分组映射落盘，便于人工核对 (这一步错了后面全白做)
 write.csv(data.frame(sample = samples, group = group, check.names = FALSE),
@@ -377,43 +388,43 @@ write.csv(data.frame(sample = samples, group = group, check.names = FALSE),
 lv  <- sort(unique(group))
 lv2 <- make.names(lv)
 if (!identical(lv, lv2)) {
-  msg("  ! 分组名含非法字符，已转换: ", paste(sprintf("%s -> %s", lv, lv2), collapse = ", "))
+  msg(tk_t("  ! 分组名含非法字符，已转换: "), paste(sprintf("%s -> %s", lv, lv2), collapse = ", "))
   group <- lv2[match(group, lv)]
 }
 # 按分组排序，热图才好分块
 ord <- order(group)
 expr <- expr[, ord, drop = FALSE]; group <- group[ord]; samples <- colnames(expr)
 
-msg("  分组概览:")
+msg(tk_t("  分组概览:"))
 print(table(group))
 for (g0 in sort(unique(group))) {
   ss <- samples[group == g0]
   cat("    ", g0, " (n=", length(ss), "): ", paste(head(ss, 4), collapse = ", "),
       if (length(ss) > 4L) ", ..." else "", "\n", sep = "")
 }
-cat("    完整映射 -> ", PREFIX, "_sample_group_map.csv\n", sep = "")
+cat(tk_t("    完整映射 -> "), PREFIX, "_sample_group_map.csv\n", sep = "")
 
 ## --------------------------- 3. limma 差异分析 ------------------------------
-msg("[3/5] limma 差异分析 ...")
+msg(tk_t("[3/5] limma 差异分析 ..."))
 design <- model.matrix(~0 + factor(group))
 colnames(design) <- sort(unique(group))
 rownames(design) <- samples
 
 CONTRAST <- OPT$contrast
 if (!nzchar(CONTRAST)) {
-  if (ncol(design) != 2L) stop("分组数 > 2，必须用 --contrast= 指定对比，如 A-B")
+  if (ncol(design) != 2L) stop(tk_t("分组数 > 2，必须用 --contrast= 指定对比，如 A-B"))
   CONTRAST <- paste0(colnames(design)[2], "-", colnames(design)[1])
-  msg("  --contrast 未指定，默认: ", CONTRAST)
+  msg(tk_t("  --contrast 未指定，默认: "), CONTRAST)
 }
 bad <- setdiff(strsplit(CONTRAST, "-", fixed = TRUE)[[1]], colnames(design))
-if (length(bad)) stop("对比式 '", CONTRAST, "' 中的 '", paste(bad, collapse = ","),
-                      "' 不在分组中。可用分组: ", paste(colnames(design), collapse = ", "))
+if (length(bad)) stop(tk_t("对比式 '"), CONTRAST, tk_t("' 中的 '"), paste(bad, collapse = ","),
+                      tk_t("' 不在分组中。可用分组: "), paste(colnames(design), collapse = ", "))
 
 fit  <- lmFit(expr, design)
 fit2 <- contrasts.fit(fit, makeContrasts(contrasts = CONTRAST, levels = design))
 fit2 <- eBayes(fit2)
 nrDEG <- na.omit(topTable(fit2, coef = 1, n = Inf, sort.by = OPT$sort_by))
-msg("  得到 ", nrow(nrDEG), " 个基因的结果")
+msg(tk_t("  得到 "), nrow(nrDEG), tk_t(" 个基因的结果"))
 
 ## --------------------------- 4. 阈值与上下调 --------------------------------
 PCOL <- if (OPT$p_type %in% colnames(nrDEG)) OPT$p_type else "P.Value"
@@ -424,37 +435,37 @@ DEG$change  <- factor(
          ifelse(DEG$logFC > LOGCUT, "UP", "DOWN"), "NOT"),
   levels = c("UP", "DOWN", "NOT"))
 n_up <- sum(DEG$change == "UP"); n_down <- sum(DEG$change == "DOWN")
-cat(sprintf("  |logFC| > %.3g 且 %s < %.3g : 上调 %d, 下调 %d\n", LOGCUT, PCOL, PCUT, n_up, n_down))
+cat(sprintf(tk_t("  |logFC| > %.3g 且 %s < %.3g : 上调 %d, 下调 %d\n"), LOGCUT, PCOL, PCUT, n_up, n_down))
 
 write.csv(DEG, paste0(PREFIX, "_all.csv"))
 write.csv(DEG[DEG$change != "NOT", ], paste0(PREFIX, "_DEG.csv"))
 
 ## ------------------------------ 5. 火山图 -----------------------------------
-msg("[4/5] 绘制火山图 ...")
+msg(tk_t("[4/5] 绘制火山图 ..."))
 STYLE <- tolower(trimws(if (nzchar(OPT$fig_style)) OPT$fig_style else "classic"))
 if (!STYLE %in% c("classic", "nature")) {
-  msg("  ! 未知 --fig_style=", STYLE, "，回退为 classic")
+  msg(tk_t("  ! 未知 --fig_style="), STYLE, tk_t("，回退为 classic"))
   STYLE <- "classic"
 }
 # 火山图风格: --vol_style 未指定 (same) 时跟随 --fig_style
 VSTYLE <- tolower(trimws(if (nzchar(OPT$vol_style)) OPT$vol_style else "same"))
 if (VSTYLE == "same") VSTYLE <- STYLE
 if (!VSTYLE %in% c("classic", "nature", "enhanced", "gradient", "rainbow", "tophits")) {
-  msg("  ! 未知 --vol_style=", VSTYLE, "，回退为 ", STYLE)
+  msg(tk_t("  ! 未知 --vol_style="), VSTYLE, tk_t("，回退为 "), STYLE)
   VSTYLE <- STYLE
 }
 if (VSTYLE == "enhanced" && !requireNamespace("EnhancedVolcano", quietly = TRUE)) {
-  msg("  ! --vol_style=enhanced 需 EnhancedVolcano 包 (BiocManager::install('EnhancedVolcano'))，未安装，回退为 ", STYLE)
+  msg(tk_t("  ! --vol_style=enhanced 需 EnhancedVolcano 包 (BiocManager::install('EnhancedVolcano'))，未安装，回退为 "), STYLE)
   VSTYLE <- STYLE
 }
 # ENV-1: EnhancedVolcano 1.28.x 与 ggplot2 >= 4.0 不兼容 (上游问题):
 # 数据点全部挤在 x≈0、y 轴被截断, 与真实分布完全不符; 不降级 ggplot2, 仅提示绕行
 if (VSTYLE == "enhanced" && requireNamespace("EnhancedVolcano", quietly = TRUE) &&
     utils::packageVersion("ggplot2") >= "4.0") {
-  msg("  ! EnhancedVolcano 与 ggplot2 >= 4.0 存在兼容性问题 (上游): 出图可能为空/坐标异常;")
-  msg("    建议改用 classic / gradient / rainbow / tophits, 详见 BUG记录_20260926.md ENV-1")
+  msg(tk_t("  ! EnhancedVolcano 与 ggplot2 >= 4.0 存在兼容性问题 (上游): 出图可能为空/坐标异常;"))
+  msg(tk_t("    建议改用 classic / gradient / rainbow / tophits, 详见 BUG记录_20260926.md ENV-1"))
 }
-msg("  绘图风格: fig=", STYLE, " / volcano=", VSTYLE)
+msg(tk_t("  绘图风格: fig="), STYLE, " / volcano=", VSTYLE)
 TOPN_LAB <- suppressWarnings(as.integer(OPT$top_n)); if (is.na(TOPN_LAB) || TOPN_LAB < 1) TOPN_LAB <- 10L
 
 n_not <- sum(DEG$change == "NOT")
@@ -467,7 +478,7 @@ if (VSTYLE == "nature") {
 # 图例带样本/基因计数 (nature 约定)
 LEG <- c(UP  = sprintf("Up (%d)", n_up),
          DOWN = sprintf("Down (%d)", n_down),
-         NOT = sprintf("Not significant (%d)", n_not))
+         NOT = sprintf(tk_t("Not significant (%d)"), n_not))
 
 ttl <- sprintf("Cutoff: |logFC| > %s, %s < %s\nUP = %d, DOWN = %d",
                LOGCUT, PCOL, PCUT, n_up, n_down)
@@ -499,7 +510,7 @@ if (NEWV) {
 
   if (VSTYLE == "enhanced") {
     ## -- V1: EnhancedVolcano 四区分色款 (kevinblighe/EnhancedVolcano) --
-    msg("  火山图风格: enhanced (EnhancedVolcano)")
+    msg(tk_t("  火山图风格: enhanced (EnhancedVolcano)"))
     lab_idx <- pick_labels(if (as.integer(OPT$label_top) > 0) as.integer(OPT$label_top) else TOPN_LAB)
     p_sub <- data.frame(
       logFC = DEG$logFC, neglogP = DEG$neglogP,
@@ -520,7 +531,7 @@ if (NEWV) {
       titleLabSize = if (STYLE == "nature") 9 else 13)
   } else if (VSTYLE == "gradient") {
     ## -- V2: 渐变气泡款 (仿 BioSenior/ggVolcano::gradual_volcano) --
-    msg("  火山图风格: gradient (渐变气泡)")
+    msg(tk_t("  火山图风格: gradient (渐变气泡)"))
     D <- DEG; D$sig <- -log10(D[[PCOL]])
     D$sig[D$sig > 20] <- 20  # 渐变映射截断，避免极端 p 值把色阶压扁
     sig_rel <- pmin(D$sig / max(D$sig, na.rm = TRUE), 1)
@@ -546,10 +557,10 @@ if (NEWV) {
         size = if (STYLE == "nature") 1.9 else 2.8, max.overlaps = Inf,
         segment.size = 0.25, segment.color = "#777777", min.segment.length = 0)
     }
-    msg("  ! gradient 风格: 颜色/大小随显著度渐变 (上/下调分色), 无离散图例")
+    msg(tk_t("  ! gradient 风格: 颜色/大小随显著度渐变 (上/下调分色), 无离散图例"))
   } else if (VSTYLE == "rainbow") {
     ## -- V5: 五段彩虹渐变款 (深蓝->青->黄->橙红->深红, 中文社区教程) --
-    msg("  火山图风格: rainbow (五段彩虹渐变)")
+    msg(tk_t("  火山图风格: rainbow (五段彩虹渐变)"))
     rainbow_pal <- c("#39489f", "#39bbec", "#f9ed36", "#f38466", "#b81f25")
     g <- ggplot2::ggplot(DEG, ggplot2::aes(x = logFC, y = neglogP)) +
       ggplot2::geom_point(ggplot2::aes(size = neglogP, colour = neglogP), alpha = 0.85) +
@@ -573,7 +584,7 @@ if (NEWV) {
     }
   } else if (VSTYLE == "tophits") {
     ## -- V6: Top-Hits 距离排序款 (仿 VolcaNoseR, Sci Rep 2020) --
-    msg("  火山图风格: tophits (Top-Hits 距离排序, N=", TOPN_LAB, ")")
+    msg(tk_t("  火山图风格: tophits (Top-Hits 距离排序, N="), TOPN_LAB, ")")
     D <- DEG
     # Manhattan 距离 = |logFC| + |-log10P|; 只在显著点里挑 Top N
     D$dist <- abs(D$logFC) + D$neglogP
@@ -611,14 +622,14 @@ if (NEWV) {
   if (nzchar(OPT$vol_width_mm))  VOL_W <- as.numeric(OPT$vol_width_mm) / 25.4
   if (nzchar(OPT$vol_height_mm)) VOL_H <- as.numeric(OPT$vol_height_mm) / 25.4
   save_figure(g, paste0(PREFIX, "_volcano"), VOL_W, VOL_H, STYLE)
-  msg("[4/5] 火山图完成 (", VSTYLE, ")")
+  msg(tk_t("[4/5] 火山图完成 ("), VSTYLE, ")")
 } else {
 # ========== 通用分支: classic / nature (原有代码, 仅缩进保持可读) ==========
 
 # 图例带样本/基因计数 (nature 约定)
 LEG <- c(UP  = sprintf("Up (%d)", n_up),
          DOWN = sprintf("Down (%d)", n_down),
-         NOT = sprintf("Not significant (%d)", n_not))
+         NOT = sprintf(tk_t("Not significant (%d)"), n_not))
 
 g <- ggplot(DEG, aes(x = logFC, y = neglogP, colour = change)) +
   geom_point(alpha = PT_ALPHA, size = PT_SIZE) +
@@ -645,7 +656,7 @@ if (!is.na(top_lab) && top_lab > 0) {
 
 if (any(lab_idx)) {
   if (!requireNamespace("ggrepel", quietly = TRUE)) {
-    msg("  ! 未安装 ggrepel，跳过基因标注 (install.packages('ggrepel'))")
+    msg(tk_t("  ! 未安装 ggrepel，跳过基因标注 (install.packages('ggrepel'))"))
   } else {
     g <- g + ggrepel::geom_text_repel(
       data = DEG[lab_idx, , drop = FALSE],
@@ -671,33 +682,33 @@ save_figure(g, paste0(PREFIX, "_volcano"), VOL_W, VOL_H, STYLE)
 }  # end NEWV else-branch
 
 ## ------------------------------- 6. 热图 ------------------------------------
-msg("[5/5] 绘制热图 ...")
+msg(tk_t("[5/5] 绘制热图 ..."))
 TOPN <- min(TOPN, nrow(DEG))
 top_genes <- rownames(DEG)[seq_len(TOPN)]
 mat <- expr[top_genes, , drop = FALSE]
 # pheatmap scale="row" 遇到 sd=0 或全 NA 的行会报错，先剔除
 keep <- apply(mat, 1, function(v) { s <- sd(v, na.rm = TRUE); !is.na(s) && s > 0 })
-if (!all(keep)) msg("  ! 热图剔除 ", sum(!keep), " 个零方差/全 NA 基因")
+if (!all(keep)) msg(tk_t("  ! 热图剔除 "), sum(!keep), tk_t(" 个零方差/全 NA 基因"))
 mat <- mat[keep, , drop = FALSE]
 
 # 热图风格: --hm_style 未指定 (same) 时跟随 --fig_style
 HSTYLE <- tolower(trimws(if (nzchar(OPT$hm_style)) OPT$hm_style else "same"))
 if (HSTYLE == "same") HSTYLE <- STYLE
 if (!HSTYLE %in% c("classic", "nature", "complex", "numbers", "tile")) {
-  msg("  ! 未知 --hm_style=", HSTYLE, "，回退为 ", STYLE)
+  msg(tk_t("  ! 未知 --hm_style="), HSTYLE, tk_t("，回退为 "), STYLE)
   HSTYLE <- STYLE
 }
 if (HSTYLE == "complex" && !requireNamespace("ComplexHeatmap", quietly = TRUE)) {
-  msg("  ! --hm_style=complex 需 ComplexHeatmap 包，未安装，回退为 ", STYLE)
+  msg(tk_t("  ! --hm_style=complex 需 ComplexHeatmap 包，未安装，回退为 "), STYLE)
   HSTYLE <- STYLE
 }
 # numbers 仅 <= 20 样本可用: 超限自动回退并提示
 if (HSTYLE == "numbers" && ncol(mat) > 20) {
-  msg("  ! --hm_style=numbers 仅适合 <=20 样本 (当前 ", ncol(mat),
-      " 列, 数值会重叠不可读)，回退为 ", STYLE)
+  msg(tk_t("  ! --hm_style=numbers 仅适合 <=20 样本 (当前 "), ncol(mat),
+      tk_t(" 列, 数值会重叠不可读)，回退为 "), STYLE)
   HSTYLE <- STYLE
 }
-msg("  热图风格: ", HSTYLE)
+msg(tk_t("  热图风格: "), HSTYLE)
 
 ann   <- data.frame(group = factor(group, levels = sort(unique(group))))
 rownames(ann) <- colnames(mat)
@@ -727,7 +738,7 @@ if (HSTYLE %in% c("complex", "numbers")) {
   # 顶部分组注释条 (与 classic/nature 的 pheatmap annotation_col 等价) +
   # 发散色带 + 行列自动聚类; 组间 gaps 在 ComplexHeatmap 里由聚类自然呈现。
   if (HSTYLE == "complex") {
-    msg("  ComplexHeatmap 期刊款: 顶部分组注释条 + 自动聚类")
+    msg(tk_t("  ComplexHeatmap 期刊款: 顶部分组注释条 + 自动聚类"))
     suppressPackageStartupMessages(library(ComplexHeatmap))
     suppressPackageStartupMessages(library(circlize))
     mat_sc <- t(scale(t(mat)))                       # 行内 z-score (等价 pheatmap scale="row")
@@ -760,7 +771,7 @@ if (HSTYLE %in% c("complex", "numbers")) {
   } else {
     # ===== 新风格 2: numbers —— pheatmap 数值标注款 =====
     # 与 classic/nature 同一套 pheatmap, 只是打开 display_numbers。
-    msg("  pheatmap 数值标注款: display_numbers=TRUE")
+    msg(tk_t("  pheatmap 数值标注款: display_numbers=TRUE"))
     draw_hm <- function() pheatmap::pheatmap(mat,
            scale = "row",
            color = hm_ramp,
@@ -780,7 +791,7 @@ if (HSTYLE %in% c("complex", "numbers")) {
 } else if (HSTYLE == "tile") {
   # ===== 新风格 6: tile —— ggplot2 geom_tile 款 =====
   # 长数据 + geom_tile, 顶部分组色条 (geom_tile 实现), 无聚类; 大样本矩阵推荐。
-  msg("  ggplot2 geom_tile 款: 分组色条 + 无聚类")
+  msg(tk_t("  ggplot2 geom_tile 款: 分组色条 + 无聚类"))
   hm_fs_tile <- if (STYLE == "nature") 6 else 8
   # 行内 z-score (与 pheatmap scale="row" 同口径)
   mat_sc <- t(scale(t(mat)))
@@ -870,14 +881,14 @@ if (STYLE == "nature") {
     svglite::svglite(paste0(PREFIX, "_heatmap.svg"), width = hm_w, height = hm_h)
     draw_hm(); invisible(dev.off())
   } else {
-    msg("  ! 未安装 svglite，跳过热图 SVG 输出 (矢量图可用 .pdf 替代)")
+    msg(tk_t("  ! 未安装 svglite，跳过热图 SVG 输出 (矢量图可用 .pdf 替代)"))
   }
   if (requireNamespace("ragg", quietly = TRUE)) {
     ragg::agg_tiff(paste0(PREFIX, "_heatmap.tiff"), width = hm_w, height = hm_h,
                    units = "in", res = 600)
     draw_hm(); invisible(dev.off())
   } else {
-    msg("  ! 未安装 ragg，跳过热图 TIFF 输出")
+    msg(tk_t("  ! 未安装 ragg，跳过热图 TIFF 输出"))
   }
 }
 
@@ -926,17 +937,18 @@ save(expr, group, nrDEG, DEG, file = paste0(PREFIX, ".RData"))
     kv("species", "human")
   )
   writeLines(man, paste0(PREFIX, "_for_enrichment.txt"), useBytes = TRUE)
-  cat("交接清单    : ", PREFIX, "_for_enrichment.txt",
-      "  (下游 enrichment-analysis 用 --geo_dir/--geo_prefix 直接读)\n", sep = "")
+  cat(tk_t("交接清单    : "), PREFIX, "_for_enrichment.txt",
+      tk_t("  (下游 enrichment-analysis 用 --geo_dir/--geo_prefix 直接读)\n"), sep = "")
 }
 
-cat("\n================ 完成 ================\n")
-cat("对比        : ", CONTRAST, "\n")
-cat("差异基因    : 上调 ", n_up, " / 下调 ", n_down, "\n", sep = "")
-cat("绘图风格    : ", STYLE, "\n", sep = "")
+cat(tk_t("\n================ 完成 ================\n"))
+cat(tk_t("对比        : "), CONTRAST, "\n")
+cat(tk_t("差异基因    : 上调 "), n_up, tk_t(" / 下调 "), n_down, "\n", sep = "")
+cat(tk_t("绘图风格    : "), STYLE, "\n", sep = "")
 FIG_EXT <- if (STYLE == "nature") "_volcano.pdf/png/svg/tiff" else "_volcano.pdf/png"
 HM_EXT  <- if (STYLE == "nature") "_heatmap.pdf/png/svg/tiff" else "_heatmap.pdf/png"
-cat("输出文件    : ", paste0(PREFIX, "_sample_group_map.csv"), ", ",
+cat(tk_t("输出文件    : "), paste0(PREFIX, "_sample_group_map.csv"), ", ",
     paste0(PREFIX, "_all.csv"), ", ", paste0(PREFIX, "_DEG.csv"), ", ",
     paste0(PREFIX, FIG_EXT), ", ", paste0(PREFIX, HM_EXT), ", ",
     paste0(PREFIX, ".RData"), "\n", sep = "")
+

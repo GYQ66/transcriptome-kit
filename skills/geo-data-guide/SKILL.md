@@ -1,9 +1,14 @@
 ---
 name: geo-data-guide
-description: Look up GEO Series accessions and guide users to the actual expression and clinical/sample metadata files; prepare and match local sample annotations before differential analysis. Use when a user provides a GSE number, needs GEO download links, needs to identify GEO files, or needs to organize clinical metadata and sample groups. This skill does not automatically download large expression files.
+description: Look up GEO Series accessions and guide users to the actual expression and clinical/sample metadata files; prepare and match local sample annotations before differential analysis. Use when a user provides a GSE number, needs GEO download links, needs to identify GEO files, or needs to organize clinical metadata and sample groups. This skill does not automatically download large expression files. Find verified GEO expression and clinical metadata download links and prepare matched sample groups.
 metadata:
   short-description: GEO 表达数据与临床样本信息查询、下载指引和匹配
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # GEO data and clinical metadata guide
 

@@ -1,3 +1,5 @@
+[简体中文](methodology.md) | [English](methodology.en.md)
+
 # 方法论：口径、参数与与参考代码的差异
 
 ## 1. 三步取数的口径

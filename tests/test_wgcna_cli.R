@@ -1,4 +1,5 @@
 # Small end-to-end fixture checks output invariants and the no-threshold stop.
+Sys.setenv(TRANSCRIPTOME_KIT_LANG='en')
 tmp <- tempfile('wgcna-cli-'); dir.create(tmp)
 set.seed(314)
 samples <- paste0('s',1:40)

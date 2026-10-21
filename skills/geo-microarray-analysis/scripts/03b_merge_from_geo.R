@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # 03b_merge_from_geo.R  —— 【编排】从原始 GEO 文件一路做到合并矩阵
 #
@@ -46,11 +57,11 @@ if (!grepl("utf8", Sys.getlocale("LC_CTYPE"), ignore.case = TRUE)) {
   Sys.unsetenv(c("LC_ALL", "LANG", "LC_CTYPE", "LC_COLLATE", "LC_MONETARY", "LC_TIME"))
   suppressWarnings(tryCatch(Sys.setlocale("LC_CTYPE", ""), error = function(e) NULL))
   if (grepl("utf8", Sys.getlocale("LC_CTYPE"), ignore.case = TRUE)) {
-    msg("  locale 已修正为 ", Sys.getlocale("LC_CTYPE"))
+    msg(tk_t("  locale 已修正为 "), Sys.getlocale("LC_CTYPE"))
   } else {
-    msg("  ! locale 仍是 ", Sys.getlocale("LC_CTYPE"),
-        " —— R 在非 UTF-8 locale 下无法寻址含中文的路径。")
-    msg("    请改用 run_geo.sh 启动，或把所有路径改成纯 ASCII。")
+    msg(tk_t("  ! locale 仍是 "), Sys.getlocale("LC_CTYPE"),
+        tk_t(" —— R 在非 UTF-8 locale 下无法寻址含中文的路径。"))
+    msg(tk_t("    请改用 run_geo.sh 启动，或把所有路径改成纯 ASCII。"))
   }
 }
 
@@ -65,7 +76,7 @@ parse_args <- function(argv, defaults) {
   defaults
 }
 
-OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
+OPT <- parse_args(tk_args(), list(
   # --- 输入 ---
   gse = "", datadir = ".", matrices = "", softs = "", gpls = "",
   extra_inputs = "", extra_names = "",
@@ -96,7 +107,7 @@ OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
 ))
 
 usage <- function() {
-  cat("
+  cat(tk_t("
 03b_merge_from_geo.R —— 从原始 GEO 文件一路做到合并矩阵（01 x N + 03 编排）
 
 用法: Rscript 03b_merge_from_geo.R --gse=<GSE1,GSE2,...> --datadir=<目录> [选项]
@@ -177,7 +188,7 @@ usage <- function() {
                                         分组模板（全部样本已列好）-> 用户填好即可用，
                                         或让用户直接给一张他自己的分组表（--group_file=）
   <outdir>/merge/...                    03 步的全部 QC 产物
-", sep = "")
+"), sep = "")
   invisible(NULL)
 }
 
@@ -197,7 +208,7 @@ split_list <- function(s, n = 0L) {
 split_per <- function(s, n) {
   v <- trimws(strsplit(as.character(s), ";", fixed = TRUE)[[1]])
   if (length(v) == 1L && n > 1L) v <- rep(v, n)
-  if (length(v) != n) stop("这个逐数据集参数需要 ", n, " 段（用分号分隔），实际 ", length(v), " 段: ", s)
+  if (length(v) != n) stop(tk_t("这个逐数据集参数需要 "), n, tk_t(" 段（用分号分隔），实际 "), length(v), tk_t(" 段: "), s)
   v
 }
 
@@ -226,7 +237,7 @@ find_rscript <- function() {
   cand <- cand[nzchar(cand)]
   hit <- cand[file.exists(cand)]
   if (!length(hit)) {
-    stop("找不到 Rscript.exe。请在 PATH 里加入 R 的 bin 目录，或用 RSCRIPT 环境变量指定。")
+    stop(tk_t("找不到 Rscript.exe。请在 PATH 里加入 R 的 bin 目录，或用 RSCRIPT 环境变量指定。"))
   }
   normalizePath(hit[1], winslash = "/", mustWork = FALSE)
 }
@@ -241,8 +252,8 @@ find_script_dir <- function() {
     p <- dirname(sub("^--file=", "", m[1]))
     if (dir.exists(p)) return(normalizePath(p, winslash = "/", mustWork = FALSE))
   }
-  stop("无法定位 01/03 脚本所在目录。请用 --script_dir=<scripts 目录> 指定，\n",
-       "  或在 run_geo.sh 包装器下运行（它会导出 GEO_SKILL_DIR）。")
+  stop(tk_t("无法定位 01/03 脚本所在目录。请用 --script_dir=<scripts 目录> 指定，\n"),
+       tk_t("  或在 run_geo.sh 包装器下运行（它会导出 GEO_SKILL_DIR）。"))
 }
 
 RSCRIPT <- find_rscript()
@@ -250,11 +261,11 @@ SDIR    <- find_script_dir()
 S01     <- file.path(SDIR, "01_geo_normalize.R")
 S03     <- file.path(SDIR, "03_merge_batches.R")
 for (f in c(S01, S03)) {
-  if (!file.exists(f)) stop("找不到脚本: ", f, "\n  (--script_dir / GEO_SKILL_DIR 指向的目录不对?)")
+  if (!file.exists(f)) stop(tk_t("找不到脚本: "), f, tk_t("\n  (--script_dir / GEO_SKILL_DIR 指向的目录不对?)"))
 }
 
 tmp_ascii <- pick_ascii_tmp(extra = file.path(OPT$outdir, "_rtmp"))
-if (is.null(tmp_ascii)) stop("找不到可写的纯 ASCII 临时目录，子进程的 tempdir() 会失效。")
+if (is.null(tmp_ascii)) stop(tk_t("找不到可写的纯 ASCII 临时目录，子进程的 tempdir() 会失效。"))
 Sys.setenv(TMP = tmp_ascii, TEMP = tmp_ascii, TMPDIR = tmp_ascii)
 if (.Platform$OS.type == "windows" && !nzchar(Sys.getenv("COMSPEC"))) {
   Sys.setenv(COMSPEC = file.path(Sys.getenv("SystemRoot", "C:\\WINDOWS"), "system32", "cmd.exe"))
@@ -268,8 +279,8 @@ if (.Platform$OS.type == "windows" && !nzchar(Sys.getenv("COMSPEC"))) {
 safe_script <- function(p, tag, tmpdir) {
   if (is_ascii(p)) return(gsub("\\\\", "/", p))
   dst <- file.path(tmpdir, paste0("_geo_", tag, ".R"))
-  if (!file.copy(p, dst, overwrite = TRUE)) stop("复制脚本失败: ", p, " -> ", dst)
-  msg("  ! 脚本路径含非 ASCII，已复制到 ", dst, " 运行 (pitfalls 1.4.1)")
+  if (!file.copy(p, dst, overwrite = TRUE)) stop(tk_t("复制脚本失败: "), p, " -> ", dst)
+  msg(tk_t("  ! 脚本路径含非 ASCII，已复制到 "), dst, tk_t(" 运行 (pitfalls 1.4.1)"))
   gsub("\\\\", "/", dst)
 }
 
@@ -291,13 +302,13 @@ tail_log <- function(logfile, n = 25L) {
 
 S01 <- safe_script(S01, "01", tmp_ascii)
 S03 <- safe_script(S03, "03", tmp_ascii)
-msg("  临时目录: ", tmp_ascii, "   locale: ", Sys.getlocale("LC_CTYPE"))
+msg(tk_t("  临时目录: "), tmp_ascii, "   locale: ", Sys.getlocale("LC_CTYPE"))
 
 # 只读矩阵 CSV 的表头拿样本名（避免为了取列名去读上百 MB 的文件）
 read_samples_of <- function(csv) {
   con <- file(csv, "r"); on.exit(close(con), add = TRUE)
   h <- readLines(con, n = 1L, warn = FALSE)
-  if (!length(h)) stop("读不到表头: ", csv)
+  if (!length(h)) stop(tk_t("读不到表头: "), csv)
   v <- strsplit(h, ",", fixed = TRUE)[[1]]
   v <- sub('^"(.*)"$', "\\1", v)
   v[-1]
@@ -305,7 +316,7 @@ read_samples_of <- function(csv) {
 
 read_clinical <- function(path) {
   d <- read.csv(path, header = TRUE, check.names = FALSE, na.strings = "")
-  if (ncol(d) < 2L) stop("临床表列数不足: ", path)
+  if (ncol(d) < 2L) stop(tk_t("临床表列数不足: "), path)
   rn <- as.character(d[[1]])
   d <- d[, -1, drop = FALSE]
   rownames(d) <- rn
@@ -323,23 +334,23 @@ derive_labels <- function(universe, universe_ds, per_dir, gses, cols, maps, regs
   lab <- rep(NA_character_, length(universe))
   for (i in seq_along(gses)) {
     g <- gses[i]; col <- cols[i]
-    if (!nzchar(col)) { msg("    ", g, ": 未指定列，跳过（该数据集样本分组将为 NA）"); next }
+    if (!nzchar(col)) { msg("    ", g, tk_t(": 未指定列，跳过（该数据集样本分组将为 NA）")); next }
     sel <- which(universe_ds == g)
-    if (!length(sel)) { msg("    ", g, ": 没有它的样本，跳过"); next }
+    if (!length(sel)) { msg("    ", g, tk_t(": 没有它的样本，跳过")); next }
     cf <- file.path(per_dir, paste0("clinical_", g, ".csv"))
     if (!file.exists(cf)) {
-      stop("找不到临床表: ", cf, "\n  --stage=merge / --stage=group 需要 per_gse 下的完整产物，",
-           "请先跑 --stage=normalize 或 --stage=all。")
+      stop(tk_t("找不到临床表: "), cf, tk_t("\n  --stage=merge / --stage=group 需要 per_gse 下的完整产物，"),
+           tk_t("请先跑 --stage=normalize 或 --stage=all。"))
     }
     cl <- read_clinical(cf)
     if (!col %in% colnames(cl)) {
-      stop("数据集 ", g, " 的临床表里没有列 '", col, "'。\n  可选列: ",
+      stop(tk_t("数据集 "), g, tk_t(" 的临床表里没有列 '"), col, tk_t("'。\n  可选列: "),
            paste(colnames(cl), collapse = ", "))
     }
     v <- trimws(as.character(cl[[col]]))
     if (nzchar(regs[i])) {
       v <- sub(regs[i], "\\1", v)
-      msg("    ", g, ": 列 '", col, "' 经正则 '", regs[i], "' 提取")
+      msg("    ", g, tk_t(": 列 '"), col, tk_t("' 经正则 '"), regs[i], tk_t("' 提取"))
     }
     if (nzchar(maps[i])) {
       # 映射表 取值=分组名,取值=分组名
@@ -348,7 +359,7 @@ derive_labels <- function(universe, universe_ds, per_dir, gses, cols, maps, regs
       keys <- character(0); vals <- character(0)
       for (p in pairs) {
         kv <- strsplit(p, "=", fixed = TRUE)[[1]]
-        if (length(kv) < 2L) stop("--group_maps 每段必须是 '取值=分组名'，收到: ", p)
+        if (length(kv) < 2L) stop(tk_t("--group_maps 每段必须是 '取值=分组名'，收到: "), p)
         keys <- c(keys, trimws(kv[1]))
         vals <- c(vals, trimws(paste(kv[-1L], collapse = "=")))
       }
@@ -368,7 +379,7 @@ derive_labels <- function(universe, universe_ds, per_dir, gses, cols, maps, regs
     got <- !is.na(idx)
     # 只统计这个数据集自己那些样本（表里可能出现别的数据集的样本名）
     tb <- table(lab[sel][got], useNA = "no")
-    msg(sprintf("    %-12s 列 '%s'  匹配 %d/%d 个样本，分组: %s",
+    msg(sprintf(tk_t("    %-12s 列 '%s'  匹配 %d/%d 个样本，分组: %s"),
                 g, col, sum(got), length(sel),
                 paste(sprintf("%s=%d", names(tb), as.integer(tb)), collapse = ", ")))
   }
@@ -393,10 +404,10 @@ find_geo_files <- function(gse, roots) {
 }
 
 ## -------------------- [1/4] 解析每个数据集的输入 ---------------------------
-cat("\n=========== 从原始 GEO 文件到合并矩阵 (01 x N + 03) ===========\n")
+cat(tk_t("\n=========== 从原始 GEO 文件到合并矩阵 (01 x N + 03) ===========\n"))
 stage <- tolower(trimws(as.character(OPT$stage)))
 if (!stage %in% c("all", "normalize", "merge", "group")) {
-  stop("--stage 只能是 all | normalize | merge | group，收到: ", OPT$stage)
+  stop(tk_t("--stage 只能是 all | normalize | merge | group，收到: "), OPT$stage)
 }
 do_normalize <- stage %in% c("all", "normalize")   # 是否要跑 01 x N
 do_merge     <- stage %in% c("all", "merge")       # 是否要跑 03
@@ -410,11 +421,11 @@ for (d in c(outdir, per_dir, mp_dir, log_dir)) dir.create(d, recursive = TRUE, s
 # 输出目录必须真的能建出来、能寻址。含中文的路径在 locale 不对时 dir.create 会
 # 静默失败（见文件开头 locale 自愈那段），这里直接把问题暴露出来而不是让后面崩。
 if (!dir.exists(outdir) || file.access(outdir, 2L) != 0L) {
-  stop("输出目录不可用: ", outdir, "\n",
+  stop(tk_t("输出目录不可用: "), outdir, "\n",
        if (!is_ascii(outdir))
-         "  该路径含非 ASCII 字符，而当前 locale 下 R 无法寻址它。\n  把 --outdir 换成纯 ASCII 路径（如 D:/geo_merge）即可。\n"
+         tk_t("  该路径含非 ASCII 字符，而当前 locale 下 R 无法寻址它。\n  把 --outdir 换成纯 ASCII 路径（如 D:/geo_merge）即可。\n")
        else "",
-       "  当前 locale: ", Sys.getlocale("LC_CTYPE"))
+       tk_t("  当前 locale: "), Sys.getlocale("LC_CTYPE"))
 }
 
 gses <- toupper(trimws(split_list(OPT$gse)))
@@ -424,10 +435,10 @@ sof_in <- trimws(split_list(OPT$softs))
 gpl_in <- trimws(split_list(OPT$gpls))
 
 if (!length(gses) && !length(mat_in)) {
-  stop("必须给 --gse=<GSE1,GSE2,...>（配合 --datadir），或用 --matrices/--softs 直接指定文件。")
+  stop(tk_t("必须给 --gse=<GSE1,GSE2,...>（配合 --datadir），或用 --matrices/--softs 直接指定文件。"))
 }
 if (length(mat_in) && length(gses) && length(mat_in) != length(gses)) {
-  stop("--matrices 个数 (", length(mat_in), ") 与 --gse 个数 (", length(gses), ") 不一致")
+  stop(tk_t("--matrices 个数 ("), length(mat_in), tk_t(") 与 --gse 个数 ("), length(gses), tk_t(") 不一致"))
 }
 n_geo <- if (length(gses)) length(gses) else length(mat_in)
 if (!length(gses)) gses <- sub("_series_matrix.*$", "", basename(mat_in))
@@ -460,35 +471,35 @@ for (i in seq_len(n_geo)) {
 }
 
 if (do_normalize) {
-  msg("[1/4] 检查各数据集输入文件 ...")
+  msg(tk_t("[1/4] 检查各数据集输入文件 ..."))
   miss <- character(0)
   for (d in dsets) {
     ok_m <- nzchar(d$matrix) && file.exists(d$matrix)
     ok_s <- nzchar(d$soft)   && file.exists(d$soft)
     msg(sprintf("  %-12s matrix=%s  soft=%s", d$gse,
-                if (ok_m) basename(d$matrix) else "**未找到**",
-                if (ok_s) basename(d$soft)   else "**未找到**"))
+                if (ok_m) basename(d$matrix) else tk_t("**未找到**"),
+                if (ok_s) basename(d$soft)   else tk_t("**未找到**")))
     if (!ok_m || !ok_s) miss <- c(miss, d$gse)
   }
   if (length(miss)) {
     msg("")
-    msg("以下数据集缺少本地文件: ", paste(miss, collapse = ", "))
-    msg("请确认 --datadir 是否正确（会递归查找 <GSE>_series_matrix.txt.gz / <GSE>_family.soft.gz）。")
+    msg(tk_t("以下数据集缺少本地文件: "), paste(miss, collapse = ", "))
+    msg(tk_t("请确认 --datadir 是否正确（会递归查找 <GSE>_series_matrix.txt.gz / <GSE>_family.soft.gz）。"))
     if (any(!vapply(roots, is_ascii, logical(1)))) {
       msg("")
-      msg("! --datadir 里有含非 ASCII 字符的路径，而当前 locale (", Sys.getlocale("LC_CTYPE"),
-          ") 下 R 可能根本无法寻址它 ——")
-      msg("  这时 list.files() 会静默返回空，看起来就像\"文件不存在\"。")
-      msg("  请用 run_geo.sh 启动（它会清掉 LC_ALL），或把数据放到纯 ASCII 路径下。")
+      msg(tk_t("! --datadir 里有含非 ASCII 字符的路径，而当前 locale ("), Sys.getlocale("LC_CTYPE"),
+          tk_t(") 下 R 可能根本无法寻址它 ——"))
+      msg(tk_t("  这时 list.files() 会静默返回空，看起来就像\"文件不存在\"。"))
+      msg(tk_t("  请用 run_geo.sh 启动（它会清掉 LC_ALL），或把数据放到纯 ASCII 路径下。"))
     }
-    msg("GEO 下载位置: https://ftp.ncbi.nlm.nih.gov/geo/series/<GSEnnn>/<GSE>/matrix/ 与 .../soft/")
+    msg(tk_t("GEO 下载位置: https://ftp.ncbi.nlm.nih.gov/geo/series/<GSEnnn>/<GSE>/matrix/ 与 .../soft/"))
     if (!as_bool(OPT$allow_download)) {
-      stop("默认不允许联网下载。确认要联网请加 --allow_download=TRUE。")
+      stop(tk_t("默认不允许联网下载。确认要联网请加 --allow_download=TRUE。"))
     }
-    msg("--allow_download=TRUE: 交给 01 步回退到联网下载。")
+    msg(tk_t("--allow_download=TRUE: 交给 01 步回退到联网下载。"))
   }
 } else {
-  msg("[1/4] --stage=", stage, ": 跳过输入文件检查与标准化，直接使用已有产物")
+  msg("[1/4] --stage=", stage, tk_t(": 跳过输入文件检查与标准化，直接使用已有产物"))
 }
 
 overview <- data.frame(dataset = character(0), n_gene = integer(0), n_sample = integer(0),
@@ -497,15 +508,15 @@ overview <- data.frame(dataset = character(0), n_gene = integer(0), n_sample = i
 ## -------------------- [2/4] 逐个 GSE 跑 01 步 ------------------------------
 if (do_normalize) {
   msg("")
-  msg("[2/4] 逐个数据集标准化 (01_geo_normalize.R x ", n_geo, ") ...")
+  msg(tk_t("[2/4] 逐个数据集标准化 (01_geo_normalize.R x "), n_geo, ") ...")
   for (i in seq_len(n_geo)) {
     d <- dsets[[i]]
     csv <- file.path(per_dir, paste0(d$gse, ".csv"))
     logf <- file.path(log_dir, paste0("01_", d$gse, ".log"))
     if (file.exists(csv) && !as_bool(OPT$force)) {
-      msg("  [", i, "/", n_geo, "] ", d$gse, ": 已有产物，跳过 (--force=TRUE 可重跑)")
+      msg("  [", i, "/", n_geo, "] ", d$gse, tk_t(": 已有产物，跳过 (--force=TRUE 可重跑)"))
     } else {
-      msg("  [", i, "/", n_geo, "] ", d$gse, ": 运行标准化 (日志 -> ", basename(logf), ") ...")
+      msg("  [", i, "/", n_geo, "] ", d$gse, tk_t(": 运行标准化 (日志 -> "), basename(logf), ") ...")
       args <- c(S01,
                 paste0("--gse=", d$gse),
                 paste0("--dir=", per_dir),
@@ -525,15 +536,15 @@ if (do_normalize) {
       # 判成败看产物，不看退出码（本机 R 退出固定 139）
       if (!file.exists(csv)) {
         msg("")
-        msg("  !! ", d$gse, " 标准化失败 (退出码 ", r$status, "，用时 ",
-            round(r$secs, 1), "s，但未生成 ", basename(csv), ")")
-        msg("  ---- 日志尾部 ----")
+        msg("  !! ", d$gse, tk_t(" 标准化失败 (退出码 "), r$status, tk_t("，用时 "),
+            round(r$secs, 1), tk_t("s，但未生成 "), basename(csv), ")")
+        msg(tk_t("  ---- 日志尾部 ----"))
         msg(paste0("  ", strsplit(tail_log(logf), "\n", fixed = TRUE)[[1]]))
         msg("  ------------------")
-        if (as_bool(OPT$stop_on_fail, TRUE)) stop("在 ", d$gse, " 处中止。修正后重跑，已完成的 GSE 会自动跳过。")
+        if (as_bool(OPT$stop_on_fail, TRUE)) stop(tk_t("在 "), d$gse, tk_t(" 处中止。修正后重跑，已完成的 GSE 会自动跳过。"))
         next
       }
-      msg("      完成，用时 ", round(r$secs, 1), "s")
+      msg(tk_t("      完成，用时 "), round(r$secs, 1), "s")
     }
     smp <- read_samples_of(csv)
     overview <- rbind(overview, data.frame(dataset = d$gse,
@@ -542,17 +553,17 @@ if (do_normalize) {
   }
 } else {
   # merge / group 模式: 只核对已有产物
-  msg("[2/4] 核对各数据集已有的标准化产物 ...")
+  msg(tk_t("[2/4] 核对各数据集已有的标准化产物 ..."))
   for (i in seq_len(n_geo)) {
     g <- gses[i]
     csv <- file.path(per_dir, paste0(g, ".csv"))
     if (!file.exists(csv)) {
-      stop("--stage=", stage, " 需要已存在的 per_gse/", g, ".csv，但没找到。\n",
-           "  请先跑 --stage=normalize（或 --stage=all）完成标准化。")
+      stop("--stage=", stage, tk_t(" 需要已存在的 per_gse/"), g, tk_t(".csv，但没找到。\n"),
+           tk_t("  请先跑 --stage=normalize（或 --stage=all）完成标准化。"))
     }
     if (stage == "group" && !file.exists(file.path(per_dir, paste0("clinical_", g, ".csv")))) {
-      stop("--stage=", stage, " 需要 per_gse/clinical_", g, ".csv，但没找到。\n",
-           "  请先跑 --stage=normalize（或 --stage=all）完成标准化。")
+      stop("--stage=", stage, tk_t(" 需要 per_gse/clinical_"), g, tk_t(".csv，但没找到。\n"),
+           tk_t("  请先跑 --stage=normalize（或 --stage=all）完成标准化。"))
     }
     overview <- rbind(overview, data.frame(dataset = g, n_gene = NA_integer_,
                                            n_sample = length(read_samples_of(csv)),
@@ -566,22 +577,22 @@ extra_in  <- extra_in[nzchar(extra_in)]
 extra_nm  <- trimws(split_list(OPT$extra_names))
 if (length(extra_in)) {
   if (!length(extra_nm)) extra_nm <- sub("\\.[^.]*$", "", basename(extra_in))
-  if (length(extra_nm) != length(extra_in)) stop("--extra_names 个数与 --extra_inputs 不一致")
+  if (length(extra_nm) != length(extra_in)) stop(tk_t("--extra_names 个数与 --extra_inputs 不一致"))
   for (j in seq_along(extra_in)) {
     p <- extra_in[j]
-    if (!file.exists(p)) stop("找不到 --extra_inputs 指定的矩阵: ", p)
+    if (!file.exists(p)) stop(tk_t("找不到 --extra_inputs 指定的矩阵: "), p)
     overview <- rbind(overview, data.frame(dataset = extra_nm[j], n_gene = NA_integer_,
                                            n_sample = length(read_samples_of(p)),
                                            stringsAsFactors = FALSE))
   }
-  msg("  额外并入 ", length(extra_in), " 个已标准化矩阵: ", paste(extra_nm, collapse = ", "))
+  msg(tk_t("  额外并入 "), length(extra_in), tk_t(" 个已标准化矩阵: "), paste(extra_nm, collapse = ", "))
 }
 
 overview$n_gene <- NULL
 msg("")
-msg("  各数据集样本数:")
+msg(tk_t("  各数据集样本数:"))
 for (k in seq_len(nrow(overview))) {
-  msg(sprintf("    %-16s %5d 样本", overview$dataset[k], overview$n_sample[k]))
+  msg(sprintf(tk_t("    %-16s %5d 样本"), overview$dataset[k], overview$n_sample[k]))
 }
 
 ## -------------------- [3/4] 汇总分组候选（STOP 点） ------------------------
@@ -590,10 +601,10 @@ all_names <- c(gses, extra_nm)
 
 msg("")
 if (stage != "group") {
-  msg("[3/4] 汇报各数据集的分组候选 ...")
+  msg(tk_t("[3/4] 汇报各数据集的分组候选 ..."))
   for (g in gses) {
     f <- file.path(per_dir, paste0(g, "_grouping_candidates.txt"))
-    if (!file.exists(f)) { msg("  (", g, " 没有候选报告文件，跳过)"); next }
+    if (!file.exists(f)) { msg("  (", g, tk_t(" 没有候选报告文件，跳过)")); next }
     msg("")
     msg("  ------------- ", g, " -------------")
     for (ln in readLines(f, warn = FALSE)) msg("  ", ln)
@@ -603,26 +614,26 @@ if (stage != "group") {
 if (stage == "normalize") {
   msg("")
   msg("===================================================================")
-  msg("--stage=normalize 完成: 只做了标准化，尚未合并。")
+  msg(tk_t("--stage=normalize 完成: 只做了标准化，尚未合并。"))
   msg("")
-  msg("!! 下一步必须向用户索要分组（分组是生物学判断，不要自己选）。")
-  msg("   把上面每个 GSE 的候选列与取值整理给用户，让他确认:")
-  msg("     ① 每个数据集用哪一列  ② 哪些取值算 case / control / 要剔除")
-  msg("     ③ 对比方向 (contrast 的分子分母)")
-  msg("   或者他直接给一张自己的分组表 (两列: 样本名,分组) -> 合并时 --group_file=")
+  msg(tk_t("!! 下一步必须向用户索要分组（分组是生物学判断，不要自己选）。"))
+  msg(tk_t("   把上面每个 GSE 的候选列与取值整理给用户，让他确认:"))
+  msg(tk_t("     ① 每个数据集用哪一列  ② 哪些取值算 case / control / 要剔除"))
+  msg(tk_t("     ③ 对比方向 (contrast 的分子分母)"))
+  msg(tk_t("   或者他直接给一张自己的分组表 (两列: 样本名,分组) -> 合并时 --group_file="))
   msg("")
-  msg("拿到答复后写 --group_cols / --group_maps，再跑 --stage=merge:")
+  msg(tk_t("拿到答复后写 --group_cols / --group_maps，再跑 --stage=merge:"))
   msg("")
   msg("  Rscript 03b_merge_from_geo.R --gse=", paste(gses, collapse = ","),
-      " --datadir=<同前>")
+      tk_t(" --datadir=<同前>"))
   msg("          --outdir=", outdir, " --stage=merge \\")
-  msg("          --group_cols='", paste(rep("<列名>", length(gses)), collapse = ";"), "' \\")
-  msg("          --group_maps='", paste(rep("<取值A>=case,<取值B>=control", length(gses)), collapse = ";"), "'")
+  msg("          --group_cols='", paste(rep(tk_t("<列名>"), length(gses)), collapse = ";"), "' \\")
+  msg("          --group_maps='", paste(rep(tk_t("<取值A>=case,<取值B>=control"), length(gses)), collapse = ";"), "'")
   msg("")
-  msg("若各数据集的取值本来就统一，可以省略 --group_maps。")
-  msg("合并完成后 merge/<prefix>_grouping_candidates.txt 会把 N 份临床信息汇总成")
-  msg("一份（含各数据集候选列、取值计数、跨数据集同名列），那份才是给用户看的主材料。")
-  msg("要一次跑完不中途停: --stage=all")
+  msg(tk_t("若各数据集的取值本来就统一，可以省略 --group_maps。"))
+  msg(tk_t("合并完成后 merge/<prefix>_grouping_candidates.txt 会把 N 份临床信息汇总成"))
+  msg(tk_t("一份（含各数据集候选列、取值计数、跨数据集同名列），那份才是给用户看的主材料。"))
+  msg(tk_t("要一次跑完不中途停: --stage=all"))
   msg("===================================================================")
   quit(status = 0, save = "no")
 }
@@ -630,19 +641,19 @@ if (stage == "normalize") {
 ## -------------------- [4/4] 推导分组表 + 跑 03 步 --------------------------
 msg("")
 if (stage == "group") {
-  msg("[4/4] 重建分组表（不跑 03，不重算批次矫正）...")
+  msg(tk_t("[4/4] 重建分组表（不跑 03，不重算批次矫正）..."))
 } else {
-  msg("[4/4] 合并 + 批次矫正 (03_merge_batches.R) ...")
+  msg(tk_t("[4/4] 合并 + 批次矫正 (03_merge_batches.R) ..."))
 }
 
 # 4a) 分组表: --group_file 优先；否则由各 GSE 的临床表推导
 group_file_use <- ""
 if (stage == "group") {
-  msg("  --stage=group: 跳过合并阶段的分组推导（本次只重建分组表）")
+  msg(tk_t("  --stage=group: 跳过合并阶段的分组推导（本次只重建分组表）"))
 } else if (nzchar(OPT$group_file)) {
-  if (!file.exists(OPT$group_file)) stop("找不到 --group_file: ", OPT$group_file)
+  if (!file.exists(OPT$group_file)) stop(tk_t("找不到 --group_file: "), OPT$group_file)
   group_file_use <- normalizePath(OPT$group_file, winslash = "/", mustWork = FALSE)
-  msg("  使用现成的 --group_file（跳过自动推导）")
+  msg(tk_t("  使用现成的 --group_file（跳过自动推导）"))
 } else if (nzchar(OPT$group_cols)) {
   cols <- split_per(OPT$group_cols, n_geo)
   maps <- if (nzchar(OPT$group_maps)) split_per(OPT$group_maps, n_geo) else rep("", n_geo)
@@ -652,33 +663,33 @@ if (stage == "group") {
   all_samples <- unlist(lapply(all_csv, read_samples_of), use.names = FALSE)
   all_ds      <- rep(all_names, times = vapply(all_csv, function(f) length(read_samples_of(f)), 0L))
 
-  msg("  由各数据集临床表推导分组:")
+  msg(tk_t("  由各数据集临床表推导分组:"))
   lab <- derive_labels(all_samples, all_ds, per_dir, gses, cols, maps, regs)
   if (length(extra_in)) {
-    msg("    ! 注意: --extra_inputs 的样本无法从 GEO 临床表推导分组，其分组为 NA。")
-    msg("      若它们也需要分组，请改用 --group_file 直接给一张覆盖全部样本的分组表。")
+    msg(tk_t("    ! 注意: --extra_inputs 的样本无法从 GEO 临床表推导分组，其分组为 NA。"))
+    msg(tk_t("      若它们也需要分组，请改用 --group_file 直接给一张覆盖全部样本的分组表。"))
   }
   n_na <- sum(is.na(lab))
   if (n_na) {
-    msg("  ! 有 ", n_na, " 个样本没有分到组（占 ",
+    msg(tk_t("  ! 有 "), n_na, tk_t(" 个样本没有分到组（占 "),
         round(100 * n_na / length(lab), 2), "%）")
-    msg("    03 步会按 --group_na=", OPT$group_na, " 处理",
+    msg(tk_t("    03 步会按 --group_na="), OPT$group_na, tk_t(" 处理"),
         if (identical(tolower(as.character(OPT$group_na)), "drop"))
-          "（这些样本会从合并矩阵中剔除）" else "（默认 error 会直接报错，可改 --group_na=drop）")
+          tk_t("（这些样本会从合并矩阵中剔除）") else tk_t("（默认 error 会直接报错，可改 --group_na=drop）"))
     if (n_na == length(lab)) {
-      stop("所有样本都没分到组，请检查 --group_cols / --group_maps 是否写对。")
+      stop(tk_t("所有样本都没分到组，请检查 --group_cols / --group_maps 是否写对。"))
     }
   }
   group_file_use <- file.path(outdir, paste0(OPT$prefix, "_group_derived.csv"))
   write.csv(data.frame(sample = all_samples, group = lab, check.names = FALSE),
             group_file_use, row.names = FALSE)
-  msg("  统一分组表 -> ", group_file_use)
+  msg(tk_t("  统一分组表 -> "), group_file_use)
 } else {
-  msg("  未提供 --group_cols/--group_maps/--group_file: 不做分组推导。")
-  msg("  ! 此时 ComBat 的 mod=NULL，可能把真实的生物学差异也当成批次效应扣掉。")
-  msg("    建议回到 --stage=normalize 看分组候选后再跑。")
+  msg(tk_t("  未提供 --group_cols/--group_maps/--group_file: 不做分组推导。"))
+  msg(tk_t("  ! 此时 ComBat 的 mod=NULL，可能把真实的生物学差异也当成批次效应扣掉。"))
+  msg(tk_t("    建议回到 --stage=normalize 看分组候选后再跑。"))
   if (identical(tolower(as.character(OPT$combat_mod)), "group")) {
-    msg("    (--combat_mod 会自动降级为 none)")
+    msg(tk_t("    (--combat_mod 会自动降级为 none)"))
   }
 }
 
@@ -690,22 +701,22 @@ if (stage == "group") {
 if (stage == "group") {
   cl_merged <- file.path(mp_dir, paste0(OPT$prefix, "_clinical.csv"))
   if (!file.exists(cl_merged)) {
-    stop("找不到合并临床表: ", cl_merged, "\n",
-         "  --stage=group 需要先跑 --stage=merge（或 all）产出合并矩阵与合并临床表。\n",
-         "  若上次合并时没有传临床表，请重跑 --stage=merge。")
+    stop(tk_t("找不到合并临床表: "), cl_merged, "\n",
+         tk_t("  --stage=group 需要先跑 --stage=merge（或 all）产出合并矩阵与合并临床表。\n"),
+         tk_t("  若上次合并时没有传临床表，请重跑 --stage=merge。"))
   }
   if (!nzchar(OPT$group_cols)) {
-    stop("--stage=group 需要 --group_cols（指定每个数据集用 clinical_<GSE>.csv 的哪一列）。\n",
-         "  候选列见: ", file.path(mp_dir, paste0(OPT$prefix, "_grouping_candidates.txt")))
+    stop(tk_t("--stage=group 需要 --group_cols（指定每个数据集用 clinical_<GSE>.csv 的哪一列）。\n"),
+         tk_t("  候选列见: "), file.path(mp_dir, paste0(OPT$prefix, "_grouping_candidates.txt")))
   }
   cdf <- read.csv(cl_merged, header = TRUE, check.names = FALSE, row.names = 1, na.strings = "")
   if (!"dataset" %in% colnames(cdf)) {
-    stop("合并临床表里没有 dataset 列，无法判断样本属于哪个数据集: ", cl_merged)
+    stop(tk_t("合并临床表里没有 dataset 列，无法判断样本属于哪个数据集: "), cl_merged)
   }
   universe    <- rownames(cdf)
   universe_ds <- as.character(cdf$dataset)
-  msg("  合并矩阵内的样本: ", length(universe), " 个 (来自 ", length(unique(universe_ds)), " 个数据集)")
-  for (g in gses) msg(sprintf("    %-14s %5d 个样本", g, sum(universe_ds == g)))
+  msg(tk_t("  合并矩阵内的样本: "), length(universe), tk_t(" 个 (来自 "), length(unique(universe_ds)), tk_t(" 个数据集)"))
+  for (g in gses) msg(sprintf(tk_t("    %-14s %5d 个样本"), g, sum(universe_ds == g)))
 
   cols <- split_per(OPT$group_cols, n_geo)
   maps <- if (nzchar(OPT$group_maps)) split_per(OPT$group_maps, n_geo) else rep("", n_geo)
@@ -714,30 +725,30 @@ if (stage == "group") {
 
   n_na <- sum(is.na(lab))
   if (n_na) {
-    msg("  ! ", n_na, " 个样本没有分到组（占 ", round(100 * n_na / length(lab), 2),
-        "%），02 步会自动剔除它们")
+    msg("  ! ", n_na, tk_t(" 个样本没有分到组（占 "), round(100 * n_na / length(lab), 2),
+        tk_t("%），02 步会自动剔除它们"))
   }
-  if (n_na == length(lab)) stop("所有样本都没分到组，请检查 --group_cols / --group_maps 是否写对。")
+  if (n_na == length(lab)) stop(tk_t("所有样本都没分到组，请检查 --group_cols / --group_maps 是否写对。"))
   tb  <- table(lab, useNA = "no")
-  msg("  分组计数: ", paste(sprintf("%s=%d", names(tb), as.integer(tb)), collapse = ", "))
+  msg(tk_t("  分组计数: "), paste(sprintf("%s=%d", names(tb), as.integer(tb)), collapse = ", "))
 
   out <- if (nzchar(OPT$group_out)) OPT$group_out
          else file.path(outdir, paste0(OPT$prefix, "_group_derived.csv"))
   write.csv(data.frame(sample = universe, group = lab, check.names = FALSE), out, row.names = FALSE)
 
   merged_csv_g <- file.path(mp_dir, paste0(OPT$prefix, "_merged.csv"))
-  cat("\n=========== 分组表已重建（未重算批次矫正）===========\n")
-  cat("合并矩阵  : ", merged_csv_g, "\n", sep = "")
-  cat("分组表    : ", out, "  (", length(lab), " 个样本)\n", sep = "")
-  cat("分组计数  : ", paste(sprintf("%s=%d", names(tb), as.integer(tb)), collapse = ", "), "\n", sep = "")
-  cat("临床信息  : ", cl_merged, "\n", sep = "")
-  cat("候选报告  : ", file.path(mp_dir, paste0(OPT$prefix, "_grouping_candidates.txt")), "\n", sep = "")
-  cat("\n下一步 (差异分析):\n")
-  cat("  bash run_geo.sh 02_deg_plots.R --expr=", merged_csv_g,
-      " --group_file=", out, " --contrast=<组2>-<组1>\n", sep = "")
-  cat("\n注 1: 本次只换了差异分析用的分组，合并矩阵的 ComBat 仍是按原分组做的 mod。\n")
-  cat("      要让 ComBat 也保护新分组，请带 --group_cols/--group_maps 重跑 --stage=merge。\n")
-  cat("注 2: --contrast 用 make.names 之后的分组名，含空格/中文的组名要先确认实际取值。\n")
+  cat(tk_t("\n=========== 分组表已重建（未重算批次矫正）===========\n"))
+  cat(tk_t("合并矩阵  : "), merged_csv_g, "\n", sep = "")
+  cat(tk_t("分组表    : "), out, "  (", length(lab), tk_t(" 个样本)\n"), sep = "")
+  cat(tk_t("分组计数  : "), paste(sprintf("%s=%d", names(tb), as.integer(tb)), collapse = ", "), "\n", sep = "")
+  cat(tk_t("临床信息  : "), cl_merged, "\n", sep = "")
+  cat(tk_t("候选报告  : "), file.path(mp_dir, paste0(OPT$prefix, "_grouping_candidates.txt")), "\n", sep = "")
+  cat(tk_t("\n下一步 (差异分析):\n"))
+  cat(tk_t("  bash run_geo.sh 02_deg_plots.R --expr="), merged_csv_g,
+      " --group_file=", out, tk_t(" --contrast=<组2>-<组1>\n"), sep = "")
+  cat(tk_t("\n注 1: 本次只换了差异分析用的分组，合并矩阵的 ComBat 仍是按原分组做的 mod。\n"))
+  cat(tk_t("      要让 ComBat 也保护新分组，请带 --group_cols/--group_maps 重跑 --stage=merge。\n"))
+  cat(tk_t("注 2: --contrast 用 make.names 之后的分组名，含空格/中文的组名要先确认实际取值。\n"))
   quit(status = 0, save = "no")
 }
 
@@ -762,10 +773,10 @@ if (length(clin_list) < n_all) clin_list <- c(clin_list, rep("", n_all - length(
 if (length(clin_list) > n_all) clin_list <- clin_list[seq_len(n_all)]
 n_clin <- sum(nzchar(clin_list))
 if (n_clin) {
-  msg("  临床表: ", n_clin, "/", n_all, " 个数据集有临床信息 -> 03 会产出合并临床表与分组候选报告")
+  msg(tk_t("  临床表: "), n_clin, "/", n_all, tk_t(" 个数据集有临床信息 -> 03 会产出合并临床表与分组候选报告"))
 } else {
-  msg("  ! 没有任何数据集找到 clinical_<GSE>.csv，03 无法产出合并临床表。")
-  msg("    下游要向用户索要分组时会缺少依据，建议先跑 --stage=normalize。")
+  msg(tk_t("  ! 没有任何数据集找到 clinical_<GSE>.csv，03 无法产出合并临床表。"))
+  msg(tk_t("    下游要向用户索要分组时会缺少依据，建议先跑 --stage=normalize。"))
 }
 
 args <- c(S03,
@@ -818,12 +829,12 @@ r3 <- run_child(S03, args, logf3, tmp_ascii)
 
 if (!file.exists(merged_csv)) {
   msg("")
-  msg("!! 03 步失败（退出码 ", r3$status, "，用时 ", round(r3$secs, 1), "s，未生成 ",
+  msg(tk_t("!! 03 步失败（退出码 "), r3$status, tk_t("，用时 "), round(r3$secs, 1), tk_t("s，未生成 "),
       basename(merged_csv), "）")
-  msg("---- 03 日志尾部 ----")
+  msg(tk_t("---- 03 日志尾部 ----"))
   msg(paste0("  ", strsplit(tail_log(logf3, 40L), "\n", fixed = TRUE)[[1]]))
   msg("--------------------")
-  stop("03 步未产出合并矩阵。完整日志: ", logf3)
+  stop(tk_t("03 步未产出合并矩阵。完整日志: "), logf3)
 }
 
 ## ------------------------------ 汇总 --------------------------------------
@@ -834,65 +845,66 @@ n_gene <- tryCatch({
   length(readLines(con, warn = FALSE)) - 1L
 }, error = function(e) NA_integer_)
 
-cat("\n=============== 全流程完成 ===============\n")
-cat("预标准化    : ", length(gses), " 个 GEO 数据集", sep = "")
-if (length(extra_in)) cat(" + ", length(extra_in), " 个外部矩阵", sep = "")
+cat(tk_t("\n=============== 全流程完成 ===============\n"))
+cat(tk_t("预标准化    : "), length(gses), tk_t(" 个 GEO 数据集"), sep = "")
+if (length(extra_in)) cat(" + ", length(extra_in), tk_t(" 个外部矩阵"), sep = "")
 cat("\n", sep = "")
-cat("合并矩阵    : ", n_gene, " 基因 x ", n_smp, " 样本\n", sep = "")
-cat("矫正方法    : ", OPT$method, "\n", sep = "")
-cat("批次数      : ", nrow(tbl), " -> ", paste(tbl$batch, collapse = ", "), "\n", sep = "")
-cat("\n主要产物:\n")
-cat("  合并矩阵   : ", merged_csv, "\n", sep = "")
-cat("  样本批次表 : ", file.path(mp_dir, paste0(OPT$prefix, "_batch_map.csv")), "\n", sep = "")
-cat("  匹配报告   : ", file.path(mp_dir, paste0(OPT$prefix, "_overlap_report.txt")), "\n", sep = "")
-cat("  PCA 前后   : ", file.path(mp_dir, paste0(OPT$prefix, "_pca_before")), " / _pca_after\n", sep = "")
+cat(tk_t("合并矩阵    : "), n_gene, tk_t(" 基因 x "), n_smp, tk_t(" 样本\n"), sep = "")
+cat(tk_t("矫正方法    : "), OPT$method, "\n", sep = "")
+cat(tk_t("批次数      : "), nrow(tbl), " -> ", paste(tbl$batch, collapse = ", "), "\n", sep = "")
+cat(tk_t("\n主要产物:\n"))
+cat(tk_t("  合并矩阵   : "), merged_csv, "\n", sep = "")
+cat(tk_t("  样本批次表 : "), file.path(mp_dir, paste0(OPT$prefix, "_batch_map.csv")), "\n", sep = "")
+cat(tk_t("  匹配报告   : "), file.path(mp_dir, paste0(OPT$prefix, "_overlap_report.txt")), "\n", sep = "")
+cat(tk_t("  PCA 前后   : "), file.path(mp_dir, paste0(OPT$prefix, "_pca_before")), " / _pca_after\n", sep = "")
 if (nzchar(group_file_use)) {
-  cat("  分组表     : ", group_file_use, "\n", sep = "")
+  cat(tk_t("  分组表     : "), group_file_use, "\n", sep = "")
 }
-cat("  各 GSE 产物: ", per_dir, "/\n", sep = "")
+cat(tk_t("  各 GSE 产物: "), per_dir, "/\n", sep = "")
 
 # 临床信息是"向用户索要分组"的凭据: 有它就一定打出来，别让它埋在目录里
 clin_merged <- file.path(mp_dir, paste0(OPT$prefix, "_clinical.csv"))
 clin_report <- file.path(mp_dir, paste0(OPT$prefix, "_grouping_candidates.txt"))
 has_clin <- file.exists(clin_merged)
 if (has_clin) {
-  cat("\n临床信息 (做差异分析前必须先给用户看): \n")
-  cat("  合并临床表 : ", clin_merged, "\n", sep = "")
-  cat("  分组候选报告: ", clin_report, "\n", sep = "")
-  cat("  说明: 各数据集的临床列与取值词表都不一样，这两个文件把 N 份临床信息汇总到\n")
-  cat("        一起，用户据此才能判断\"用哪一列、哪些取值算 case/control\"。\n")
+  cat(tk_t("\n临床信息 (做差异分析前必须先给用户看): \n"))
+  cat(tk_t("  合并临床表 : "), clin_merged, "\n", sep = "")
+  cat(tk_t("  分组候选报告: "), clin_report, "\n", sep = "")
+  cat(tk_t("  说明: 各数据集的临床列与取值词表都不一样，这两个文件把 N 份临床信息汇总到\n"))
+  cat(tk_t("        一起，用户据此才能判断\"用哪一列、哪些取值算 case/control\"。\n"))
 }
-cat("  分组模板   : ", file.path(mp_dir, paste0(OPT$prefix, "_group_template.csv")),
-    " (全部样本已列好, 用户可直接填写)\n", sep = "")
+cat(tk_t("  分组模板   : "), file.path(mp_dir, paste0(OPT$prefix, "_group_template.csv")),
+    tk_t(" (全部样本已列好, 用户可直接填写)\n"), sep = "")
 
-cat("\n下一步 (第二步差异分析, 分组须由用户确认):\n")
-cat("  bash run_geo.sh 02_deg_plots.R --expr=", merged_csv,
-    " --group_file=", if (nzchar(group_file_use)) group_file_use else "<分组文件>",
-    " --contrast=<组2>-<组1>\n", sep = "")
+cat(tk_t("\n下一步 (第二步差异分析, 分组须由用户确认):\n"))
+cat(tk_t("  bash run_geo.sh 02_deg_plots.R --expr="), merged_csv,
+    " --group_file=", if (nzchar(group_file_use)) group_file_use else tk_t("<分组文件>"),
+    tk_t(" --contrast=<组2>-<组1>\n"), sep = "")
 if (has_clin) {
-  cat("\n!! 不要自行决定分组: 分组是生物学判断。\n")
-  cat("   先把 ", basename(clin_report), " 与 ", basename(clin_merged), "\n", sep = "")
-  cat("   交给用户，明确问他三件事:\n")
-  cat("     ① 每个数据集用哪一列做分组\n")
-  cat("     ② 该列的哪些取值算 case、哪些算 control、哪些样本要剔除\n")
-  cat("     ③ 对比方向 (contrast 的分子分母)\n")
-  cat("   或者更省事: 让他直接给一张自己的分组表 (两列 样本名,分组; 表头可有可无)\n")
-  cat("     -> 02 步 --group_file=<他的表>；样本名与矩阵列名一致即可，\n")
-  cat("        未覆盖的样本会被 02 步自动剔除。也可以让他填上面那张分组模板。\n")
+  cat(tk_t("\n!! 不要自行决定分组: 分组是生物学判断。\n"))
+  cat(tk_t("   先把 "), basename(clin_report), tk_t(" 与 "), basename(clin_merged), "\n", sep = "")
+  cat(tk_t("   交给用户，明确问他三件事:\n"))
+  cat(tk_t("     ① 每个数据集用哪一列做分组\n"))
+  cat(tk_t("     ② 该列的哪些取值算 case、哪些算 control、哪些样本要剔除\n"))
+  cat(tk_t("     ③ 对比方向 (contrast 的分子分母)\n"))
+  cat(tk_t("   或者更省事: 让他直接给一张自己的分组表 (两列 样本名,分组; 表头可有可无)\n"))
+  cat(tk_t("     -> 02 步 --group_file=<他的表>；样本名与矩阵列名一致即可，\n"))
+  cat(tk_t("        未覆盖的样本会被 02 步自动剔除。也可以让他填上面那张分组模板。\n"))
   if (!nzchar(group_file_use)) {
-    cat("   拿到答复后跑 (03_merge_batches.R 在技能脚本目录下):\n")
-    cat("     bash run_geo.sh 03_merge_batches.R --inputs=", paste(all_csv, collapse = ","),
+    cat(tk_t("   拿到答复后跑 (03_merge_batches.R 在技能脚本目录下):\n"))
+    cat(tk_t("     bash run_geo.sh 03_merge_batches.R --inputs="), paste(all_csv, collapse = ","),
         " --names=", paste(all_names, collapse = ","), " --dir=", mp_dir,
-        " --group_file=<用户确认后的分组表> [--method=...]\n", sep = "")
-    cat("   或直接用合并临床表的某一列:\n")
+        tk_t(" --group_file=<用户确认后的分组表> [--method=...]\n"), sep = "")
+    cat(tk_t("   或直接用合并临床表的某一列:\n"))
     cat("     02_deg_plots.R --expr=", merged_csv, " --clinical=", clin_merged,
-        " --group_from=<列名> [--group_keep=A,B]\n", sep = "")
+        tk_t(" --group_from=<列名> [--group_keep=A,B]\n"), sep = "")
   } else {
-    cat("   若用户想换一个分组: --stage=group --group_cols=... --group_maps=...\n")
-    cat("   (只重建分组表，不重算 ComBat)，或直接换 --group_file=<他的表>\n")
+    cat(tk_t("   若用户想换一个分组: --stage=group --group_cols=... --group_maps=...\n"))
+    cat(tk_t("   (只重建分组表，不重算 ComBat)，或直接换 --group_file=<他的表>\n"))
   }
 } else if (!nzchar(group_file_use)) {
-  cat("\n!! 尚未确定分组，且没有合并临床表可供用户参考。\n")
-  cat("   请先跑 --stage=normalize 得到各 GSE 的 clinical_<GSE>.csv，再要分组；\n")
-  cat("   也可以直接让用户给一张分组表 -> --group_file=<他的表>。\n")
+  cat(tk_t("\n!! 尚未确定分组，且没有合并临床表可供用户参考。\n"))
+  cat(tk_t("   请先跑 --stage=normalize 得到各 GSE 的 clinical_<GSE>.csv，再要分组；\n"))
+  cat(tk_t("   也可以直接让用户给一张分组表 -> --group_file=<他的表>。\n"))
 }
+

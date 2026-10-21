@@ -1,5 +1,29 @@
 # INSTALL —— 环境与依赖
 
+[简体中文](INSTALL.md) | [English](INSTALL.en.md)
+
+## Codex 安装
+
+安装器只复制本套件的源码、文档和内置 GMT，不安装 R/Python 或依赖包。需要 Python 3.8 及以上。
+
+```bash
+git clone https://github.com/GYQ66/transcriptome-kit.git
+cd transcriptome-kit
+python install.py --lang=zh
+# 仅当前项目：
+python install.py --project /path/to/project
+# 客户端读取 ~/.codex/skills 或自定义 CODEX_HOME 时，明确指定完整目录：
+python install.py --dest /path/to/codex-home/skills/transcriptome-kit
+```
+
+默认目录是 `~/.agents/skills/transcriptome-kit`，项目模式是 `<项目>/.agents/skills/transcriptome-kit`。
+目标目录必须尚不存在；更新时先保留原有版本，再安装到新目录供检查，安装器不会覆盖本地修改。
+安装器保留整个套件的相对路径。不要只复制单个子技能的文件夹，否则可能缺少共享 R 启动库。
+完成后新开 Codex 会话，输入 `$transcriptome-kit`；若没有自动发现，打开安装目录并要求读取根 `SKILL.md`，并核对客户端技能目录设置。
+
+ChatGPT 的项目说明和参考文件接入见 [ChatGPT 指南](docs/CHATGPT.md)。
+文档可通过页首链接切换，运行提示使用 `--lang=zh` / `--lang=en` 或 `TRANSCRIPTOME_KIT_LANG`，详见 [语言设置](docs/LANGUAGE.md)。
+
 ## 0. 一键环境检查（先跑这个）
 
 ```bash
@@ -18,7 +42,7 @@ python check_env.py
 
 ## 1. 基础运行时
 
-### R（geo / enrichment / survival / string / venn 需要）
+### R（芯片 / bulk RNA-seq / enrichment / survival / string / venn / WGCNA 需要）
 
 - 版本 **≥ 4.2**（在 R 4.5.2 上开发与回归验证）。
 - 下载：https://cran.r-project.org （Windows 用户选 base binary）。

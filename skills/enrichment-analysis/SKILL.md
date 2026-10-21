@@ -1,8 +1,14 @@
 ---
 name: enrichment-analysis
-description: 基因列表的富集分析与美化出图，四步式：① ORA（GO BP/CC/MF、KEGG、MSigDB 自定义 GMT），输入是给定基因列表；② GSEA，输入是全部基因按 logFC 排序、不做筛选（结果单独用 NES 条形图展示，不进美化主图）；③ 把全部 p<0.05 的通路统计归纳成功能大类（输出排名前 20 大类的表格 <前缀>_func_top20_<方向>.csv 供用户查阅，并做基因重叠去冗余挑代表通路）后，停下让用户选出图方式；④ 出图：默认均衡配额模式（--mode=even）固定 20 条通路、BP/CC/MF/KEGG 平均各分 5 条，某一板块通路数量不够时富余名额自动匀给其他板块；也可按全库排名取前 N 条或只画某个功能方向（这两种旧模式仍受 --max_terms=15 上限约束）。出图用 gground + ggprism 版式（左侧分类圆角色块 + 通路名 + 斜体基因名 + 基因数圆点，右侧 -log10(p.adjust) 圆角柱）。支持人类与小鼠（org.Hs.eg.db / org.Mm.eg.db，KEGG hsa / mmu），可按全部/上调/下调分别出三套结果。当用户提到 GO 富集、KEGG 富集、通路富集、富集分析、富集图、美化富集图、气泡图/条形图富集、GSEA、基因集富集、Hallmark 富集、MSigDB 富集、通路功能分类、通路归纳、通路统计、功能方向、前五类通路、top10 通路、top20 大类、enrichGO、enrichKEGG、clusterProfiler、gground、富集结果表 等需求时使用。
-agent_created: true
+description: GO/KEGG/MSigDB 富集分析：ORA、全基因排序 GSEA、通路功能归纳及富集图；用户请求富集分析、GSEA 或通路功能解释时使用。 Run GO/KEGG/MSigDB ORA or ranked GSEA, summarize pathway functions, and plot enrichment results.
+metadata:
+  agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # 富集分析：ORA（GO / KEGG / MSigDB）+ GSEA + 归纳 + 美化主图
 

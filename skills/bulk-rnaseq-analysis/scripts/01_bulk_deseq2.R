@@ -1,37 +1,48 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # Bulk RNA-seq differential expression from integer gene counts and confirmed sample metadata.
 options(stringsAsFactors = FALSE, warn = 1)
 
-args <- commandArgs(trailingOnly = TRUE)
+args <- tk_args()
 opt <- list(counts = NULL, sample_file = NULL, outdir = "./rnaseq",
             prefix = "rnaseq", group_col = "group", design = "~ group",
             contrast = NULL, species = NULL, id_type = "auto", min_count = "10", min_samples = "2",
             fdr = "0.05", lfc = "1", help = "FALSE")
 for (arg in args) {
-  if (!grepl("^--[^=]+=", arg)) stop("Arguments must use --name=value: ", arg, call. = FALSE)
+  if (!grepl("^--[^=]+=", arg)) stop(tk_t("Arguments must use --name=value: "), arg, call. = FALSE)
   pair <- strsplit(sub("^--", "", arg), "=", fixed = TRUE)[[1]]
   key <- pair[1]
   value <- substring(arg, nchar(key) + 4L)
-  if (!key %in% names(opt)) stop("Unknown option --", key, call. = FALSE)
+  if (!key %in% names(opt)) stop(tk_t("Unknown option --"), key, call. = FALSE)
   opt[[key]] <- value
 }
 
 usage <- function() cat(paste0(
-  "Bulk RNA-seq differential expression with DESeq2\n\n",
+  tk_t("Bulk RNA-seq differential expression with DESeq2\n\n"),
   "Required: --counts=counts.tsv[.gz] --sample_file=<prefix>_analysis_samples.csv\n",
   "          --contrast=group,numerator,denominator\n",
   "Options:  --group_col=group --design='~ group' --species=human|mouse\n",
-  "          --id_type=auto|ENSEMBL|SYMBOL|ENTREZID (default auto)\n",
+  tk_t("          --id_type=auto|ENSEMBL|SYMBOL|ENTREZID (default auto)\n"),
   "          --outdir=./rnaseq --prefix=study --min_count=10 --min_samples=2\n",
   "          --fdr=0.05 --lfc=1\n\n",
-  "The sample file must contain sample, a confirmed group, and included=true/false.\n",
-  "Add covariates to the sample file and formula, e.g. --design='~ batch + group'.\n"))
+  tk_t("The sample file must contain sample, a confirmed group, and included=true/false.\n"),
+  tk_t("Add covariates to the sample file and formula, e.g. --design='~ batch + group'.\n")))
 if (identical(tolower(opt$help), "true")) { usage(); quit(status = 0) }
 if (is.null(opt$counts) || is.null(opt$sample_file) || is.null(opt$contrast)) {
-  usage(); stop("--counts, --sample_file and --contrast are required", call. = FALSE)
+  usage(); stop(tk_t("--counts, --sample_file and --contrast are required"), call. = FALSE)
 }
-if (!file.exists(opt$counts)) stop("Counts file not found: ", opt$counts, call. = FALSE)
-if (!file.exists(opt$sample_file)) stop("Sample file not found: ", opt$sample_file, call. = FALSE)
+if (!file.exists(opt$counts)) stop(tk_t("Counts file not found: "), opt$counts, call. = FALSE)
+if (!file.exists(opt$sample_file)) stop(tk_t("Sample file not found: "), opt$sample_file, call. = FALSE)
 for (pkg in c("DESeq2", "ggplot2", "pheatmap")) {
   if (!requireNamespace(pkg, quietly = TRUE)) stop("Missing R package: ", pkg, call. = FALSE)
 }
@@ -45,20 +56,20 @@ counts_df <- if (is_csv) {
   read.delim(opt$counts, check.names = FALSE, stringsAsFactors = FALSE,
              na.strings = c("NA", ""), quote = "\"", comment.char = "")
 }
-if (ncol(counts_df) < 3L) stop("Counts need a gene ID column and at least two sample columns", call. = FALSE)
+if (ncol(counts_df) < 3L) stop(tk_t("Counts need a gene ID column and at least two sample columns"), call. = FALSE)
 gene_ids <- trimws(as.character(counts_df[[1]]))
 sample_ids <- names(counts_df)[-1]
 if (anyNA(gene_ids) || any(!nzchar(gene_ids)) || anyDuplicated(gene_ids)) {
-  stop("Gene IDs must be non-empty and unique; resolve duplicate IDs before analysis", call. = FALSE)
+  stop(tk_t("Gene IDs must be non-empty and unique; resolve duplicate IDs before analysis"), call. = FALSE)
 }
-if (anyDuplicated(sample_ids) || any(!nzchar(sample_ids))) stop("Sample column names must be unique and non-empty", call. = FALSE)
+if (anyDuplicated(sample_ids) || any(!nzchar(sample_ids))) stop(tk_t("Sample column names must be unique and non-empty"), call. = FALSE)
 raw <- counts_df[-1]
 parsed <- lapply(raw, function(x) suppressWarnings(as.numeric(as.character(x))))
 counts <- do.call(cbind, parsed)
 if (anyNA(counts) || any(!is.finite(counts)) || any(counts < 0) || any(counts != floor(counts))) {
-  stop("Counts must be complete, finite, non-negative integers; TPM/FPKM are not valid inputs", call. = FALSE)
+  stop(tk_t("Counts must be complete, finite, non-negative integers; TPM/FPKM are not valid inputs"), call. = FALSE)
 }
-if (any(counts > .Machine$integer.max)) stop("A count exceeds the supported integer range", call. = FALSE)
+if (any(counts > .Machine$integer.max)) stop(tk_t("A count exceeds the supported integer range"), call. = FALSE)
 storage.mode(counts) <- "integer"
 rownames(counts) <- gene_ids
 colnames(counts) <- sample_ids
@@ -66,65 +77,65 @@ colnames(counts) <- sample_ids
 meta <- read.csv(opt$sample_file, check.names = FALSE, stringsAsFactors = FALSE,
                  na.strings = "", fileEncoding = "UTF-8-BOM")
 if (!all(c("sample", opt$group_col) %in% names(meta))) {
-  stop("Sample file must contain columns 'sample' and '", opt$group_col, "'", call. = FALSE)
+  stop(tk_t("Sample file must contain columns 'sample' and '"), opt$group_col, "'", call. = FALSE)
 }
 if (anyDuplicated(meta$sample) || anyNA(meta$sample) || any(!nzchar(meta$sample))) {
-  stop("Sample metadata IDs must be unique and non-empty", call. = FALSE)
+  stop(tk_t("Sample metadata IDs must be unique and non-empty"), call. = FALSE)
 }
 missing_metadata <- setdiff(sample_ids, meta$sample)
 extra_metadata <- setdiff(meta$sample, sample_ids)
 if (length(missing_metadata) || length(extra_metadata)) {
-  stop("Counts and sample metadata must have an exact one-to-one ID match. Missing metadata: ",
-       paste(missing_metadata, collapse = ", "), "; metadata without counts: ",
+  stop(tk_t("Counts and sample metadata must have an exact one-to-one ID match. Missing metadata: "),
+       paste(missing_metadata, collapse = ", "), tk_t("; metadata without counts: "),
        paste(extra_metadata, collapse = ", "), call. = FALSE)
 }
 meta <- meta[match(sample_ids, meta$sample), , drop = FALSE]
   if ("match_status" %in% names(meta) && any(is.na(meta$match_status) | meta$match_status != "matched")) {
-  stop("Resolve every unmatched/ambiguous sample in the GEO sample-matching report", call. = FALSE)
+  stop(tk_t("Resolve every unmatched/ambiguous sample in the GEO sample-matching report"), call. = FALSE)
 }
 if ("included" %in% names(meta)) {
   included_raw <- tolower(trimws(meta$included))
   if (anyNA(included_raw) || any(!included_raw %in% c("true", "t", "1", "yes", "false", "f", "0", "no"))) {
-    stop("Included status must be an explicit true/false value", call. = FALSE)
+    stop(tk_t("Included status must be an explicit true/false value"), call. = FALSE)
   }
   included <- included_raw %in% c("true", "t", "1", "yes")
 } else {
   included <- rep(TRUE, nrow(meta))
 }
-if (!any(included)) stop("No samples are marked included=true", call. = FALSE)
+if (!any(included)) stop(tk_t("No samples are marked included=true"), call. = FALSE)
 meta <- meta[included, , drop = FALSE]
 counts <- counts[, included, drop = FALSE]
 if (anyNA(meta[[opt$group_col]]) || any(!nzchar(trimws(meta[[opt$group_col]])))) {
-  stop("Every included sample needs a user-confirmed group; see the grouping template", call. = FALSE)
+  stop(tk_t("Every included sample needs a user-confirmed group; see the grouping template"), call. = FALSE)
 }
 group <- trimws(as.character(meta[[opt$group_col]]))
 contrast <- trimws(strsplit(opt$contrast, ",", fixed = TRUE)[[1]])
 if (length(contrast) != 3L || contrast[1] != opt$group_col || any(!nzchar(contrast))) {
-  stop("--contrast must be group-column,numerator,denominator (e.g. group,case,control)", call. = FALSE)
+  stop(tk_t("--contrast must be group-column,numerator,denominator (e.g. group,case,control)"), call. = FALSE)
 }
 if (!all(contrast[2:3] %in% group) || identical(contrast[2], contrast[3])) {
-  stop("Both contrast levels must occur in the included samples and must differ", call. = FALSE)
+  stop(tk_t("Both contrast levels must occur in the included samples and must differ"), call. = FALSE)
 }
 level_counts <- table(group)
 if (any(level_counts[contrast[2:3]] < 2L)) {
-  stop("Each contrast group needs at least two biological replicates", call. = FALSE)
+  stop(tk_t("Each contrast group needs at least two biological replicates"), call. = FALSE)
 }
 meta[[opt$group_col]] <- factor(group)
 meta$group <- factor(group)
 rownames(meta) <- meta$sample
 
-design <- tryCatch(as.formula(opt$design), error = function(e) stop("Invalid design formula: ", conditionMessage(e)))
+design <- tryCatch(as.formula(opt$design), error = function(e) stop(tk_t("Invalid design formula: "), conditionMessage(e)))
 design_terms <- all.vars(design)
-if (!opt$group_col %in% design_terms) stop("Design formula must include the group column: ", opt$group_col, call. = FALSE)
+if (!opt$group_col %in% design_terms) stop(tk_t("Design formula must include the group column: "), opt$group_col, call. = FALSE)
 unknown_covariates <- setdiff(design_terms, names(meta))
-if (length(unknown_covariates)) stop("Design fields missing from sample metadata: ", paste(unknown_covariates, collapse = ", "), call. = FALSE)
+if (length(unknown_covariates)) stop(tk_t("Design fields missing from sample metadata: "), paste(unknown_covariates, collapse = ", "), call. = FALSE)
 for (field in design_terms) {
   if (is.character(meta[[field]]) || is.logical(meta[[field]])) meta[[field]] <- factor(meta[[field]])
 }
 design_matrix <- model.matrix(design, data = meta)
-if (anyNA(design_matrix)) stop("The selected design contains missing covariate values", call. = FALSE)
-if (qr(design_matrix)$rank < ncol(design_matrix)) stop("The selected design is rank deficient; check confounded covariates", call. = FALSE)
-if (nrow(design_matrix) <= ncol(design_matrix)) stop("The design leaves no residual degrees of freedom", call. = FALSE)
+if (anyNA(design_matrix)) stop(tk_t("The selected design contains missing covariate values"), call. = FALSE)
+if (qr(design_matrix)$rank < ncol(design_matrix)) stop(tk_t("The selected design is rank deficient; check confounded covariates"), call. = FALSE)
+if (nrow(design_matrix) <= ncol(design_matrix)) stop(tk_t("The design leaves no residual degrees of freedom"), call. = FALSE)
 
 min_count <- as.numeric(opt$min_count)
 min_samples <- as.integer(opt$min_samples)
@@ -132,10 +143,10 @@ fdr <- as.numeric(opt$fdr)
 lfc <- as.numeric(opt$lfc)
 if (!is.finite(min_count) || min_count < 0 || is.na(min_samples) || min_samples < 1L ||
     !is.finite(fdr) || fdr <= 0 || fdr > 1 || !is.finite(lfc) || lfc < 0) {
-  stop("Invalid filtering or significance threshold", call. = FALSE)
+  stop(tk_t("Invalid filtering or significance threshold"), call. = FALSE)
 }
 keep <- rowSums(counts >= min_count) >= min_samples
-if (!any(keep)) stop("No genes remain after the low-count filter", call. = FALSE)
+if (!any(keep)) stop(tk_t("No genes remain after the low-count filter"), call. = FALSE)
 counts <- counts[keep, , drop = FALSE]
 
 column_values <- function(name) {
@@ -146,20 +157,20 @@ species_aliases <- c(human = "human", homo_sapiens = "human", hsa = "human",
                      mouse = "mouse", mus_musculus = "mouse", mmu = "mouse")
 if (nzchar(species_arg)) {
   species <- unname(species_aliases[species_arg])
-  if (!length(species) || is.na(species)) stop("--species must be human or mouse", call. = FALSE)
+  if (!length(species) || is.na(species)) stop(tk_t("--species must be human or mouse"), call. = FALSE)
 } else {
   organisms <- unique(tolower(trimws(c(column_values("organism"), column_values("organism_ch1")))))
   organisms <- organisms[nzchar(organisms)]
   inferred <- character()
   if (any(grepl("homo sapiens|human", organisms))) inferred <- c(inferred, "human")
   if (any(grepl("mus musculus|mouse", organisms))) inferred <- c(inferred, "mouse")
-  if (length(inferred) != 1L) stop("Could not determine one supported species from metadata; set --species=human or mouse", call. = FALSE)
+  if (length(inferred) != 1L) stop(tk_t("Could not determine one supported species from metadata; set --species=human or mouse"), call. = FALSE)
   species <- inferred
 }
 org_pkg <- if (species == "human") "org.Hs.eg.db" else "org.Mm.eg.db"
 for (pkg in c("AnnotationDbi", org_pkg)) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
-    stop("Missing annotation package ", pkg, "; install it with BiocManager::install()", call. = FALSE)
+    stop(tk_t("Missing annotation package "), pkg, tk_t("; install it with BiocManager::install()"), call. = FALSE)
   }
 }
 orgdb <- get(org_pkg, envir = asNamespace(org_pkg))
@@ -170,10 +181,10 @@ if (gene_id_type == "AUTO") {
     if (all(grepl("^[0-9]+$", ids))) "ENTREZID" else "SYMBOL"
 }
 if (!gene_id_type %in% c("ENSEMBL", "SYMBOL", "ENTREZID")) {
-  stop("--id_type must be auto, ENSEMBL, SYMBOL or ENTREZID", call. = FALSE)
+  stop(tk_t("--id_type must be auto, ENSEMBL, SYMBOL or ENTREZID"), call. = FALSE)
 }
 if (!gene_id_type %in% AnnotationDbi::keytypes(orgdb)) {
-  stop("ID type ", gene_id_type, " is not supported by ", org_pkg, call. = FALSE)
+  stop(tk_t("ID type "), gene_id_type, tk_t(" is not supported by "), org_pkg, call. = FALSE)
 }
 annotation_keys <- if (gene_id_type == "ENSEMBL") sub("\\.\\d+$", "", rownames(counts)) else rownames(counts)
 symbols <- AnnotationDbi::mapIds(orgdb, keys = unique(annotation_keys), keytype = gene_id_type,
@@ -184,8 +195,8 @@ unmapped <- sum(is.na(symbols) | !nzchar(symbols))
 message("Samples: ", ncol(counts), " included / ", nrow(read.csv(opt$sample_file, check.names = FALSE)), " total")
 message("Groups: ", paste(names(table(meta$group)), as.integer(table(meta$group)), sep = "=", collapse = ", "))
 message("Design: ", paste(deparse(design), collapse = ""), " | contrast: ", paste(contrast, collapse = " vs "))
-message("Species: ", species, " | input IDs: ", gene_id_type,
-        " | genes after low-count filter: ", nrow(counts), " | unmapped SYMBOL: ", unmapped)
+message("Species: ", species, tk_t(" | input IDs: "), gene_id_type,
+        tk_t(" | genes after low-count filter: "), nrow(counts), tk_t(" | unmapped SYMBOL: "), unmapped)
 
 dds <- DESeq2::DESeqDataSetFromMatrix(countData = counts, colData = meta, design = design)
 dds <- DESeq2::DESeq(dds, quiet = TRUE)
@@ -202,10 +213,10 @@ result <- result[order(is.na(result$adj.P.Val), result$adj.P.Val, -abs(result$lo
 rownames(result) <- NULL
 
 if (!dir.exists(opt$outdir) && !dir.create(opt$outdir, recursive = TRUE, showWarnings = FALSE)) {
-  stop("Could not create output directory: ", opt$outdir, call. = FALSE)
+  stop(tk_t("Could not create output directory: "), opt$outdir, call. = FALSE)
 }
 prefix <- opt$prefix
-if (grepl("[/\\\\:*?\"<>|]", prefix) || !nzchar(prefix)) stop("--prefix must be a filename prefix", call. = FALSE)
+if (grepl("[/\\\\:*?\"<>|]", prefix) || !nzchar(prefix)) stop(tk_t("--prefix must be a filename prefix"), call. = FALSE)
 outdir <- normalizePath(opt$outdir, winslash = "/", mustWork = TRUE)
 write.csv(result, file.path(outdir, paste0(prefix, "_all.csv")), row.names = FALSE, na = "")
 write.csv(result[result$change != "NOT", , drop = FALSE], file.path(outdir, paste0(prefix, "_DEG.csv")),
@@ -250,7 +261,7 @@ if (length(heat_genes) >= 2L) {
                      main = paste("Top", nrow(heat), "genes (VST)"))
   grDevices::dev.off()
 } else {
-  message("Fewer than two genes have testable adjusted p-values; skipped the heatmap")
+  message(tk_t("Fewer than two genes have testable adjusted p-values; skipped the heatmap"))
 }
 
 ## A full ranked table supports GSEA. DESeq2's Wald statistic is the ranking column.
@@ -275,7 +286,8 @@ writeLines(c("# source=bulk-rnaseq-analysis", paste0("skill=bulk-rnaseq-analysis
   paste0("sample_file=", normalizePath(opt$sample_file, winslash = "/"))),
   file.path(outdir, paste0(prefix, "_for_enrichment.txt")), useBytes = TRUE)
 
-cat("DESeq2 analysis complete\n")
-cat("Differential results: ", file.path(outdir, paste0(prefix, "_all.csv")), "\n", sep = "")
-cat("Significant genes: ", sum(result$change != "NOT"), " | UP: ", sum(result$change == "UP"),
+cat(tk_t("DESeq2 analysis complete\n"))
+cat(tk_t("Differential results: "), file.path(outdir, paste0(prefix, "_all.csv")), "\n", sep = "")
+cat(tk_t("Significant genes: "), sum(result$change != "NOT"), " | UP: ", sum(result$change == "UP"),
     " | DOWN: ", sum(result$change == "DOWN"), "\n", sep = "")
+

@@ -1,3 +1,5 @@
+Sys.setenv(TRANSCRIPTOME_KIT_LANG='en')
+source('skills/_lib_i18n.R',encoding='UTF-8')
 script <- parse('skills/geo-microarray-analysis/scripts/03_merge_batches.R',encoding='UTF-8')
 tmp <- tempfile('merge-check-');dir.create(tmp)
 set.seed(17)
@@ -14,6 +16,7 @@ run_input_stage <- function(extra=character()) {
   e <- new.env(parent=globalenv())
   args <- c(paste0('--inputs=',aa,',',bb),'--pre=none','--method=none',paste0('--dir=',tmp),paste0('--group_file=',gg),extra)
   e$commandArgs <- function(trailingOnly=FALSE) args
+  e$tk_args <- function() args
   for(expr in script) {
     if(grepl('\\[6/8\\]',paste(deparse(expr),collapse=''))) break
     eval(expr,e)

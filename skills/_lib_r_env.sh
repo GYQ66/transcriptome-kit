@@ -38,6 +38,16 @@ _fix_toolkit_path() {
 }
 _fix_toolkit_path
 
+# The wrapper sees the CLI before R starts, including when R is missing.
+_tk_lang="${TRANSCRIPTOME_KIT_LANG:-zh}"
+for _tk_arg in "$@"; do
+  case "$_tk_arg" in --lang=*) _tk_lang="${_tk_arg#--lang=}" ;; esac
+done
+case "$_tk_lang" in
+  zh|en) export TRANSCRIPTOME_KIT_LANG="$_tk_lang" ;;
+  *) echo 'TRANSCRIPTOME_KIT_LANG / --lang must be zh or en' >&2; exit 2 ;;
+esac
+
 # --- 找 Rscript ------------------------------------------------------------
 find_rscript() {
   # 1) 显式环境变量
@@ -64,8 +74,13 @@ find_rscript() {
 }
 
 RSCRIPT_CAND="$(find_rscript)" || {
-  echo "[run] 找不到 Rscript。" >&2
-  echo "  请先安装 R（https://cran.r-project.org），或用环境变量指定：" >&2
+  if [ "$_tk_lang" = en ]; then
+    echo '[run] Rscript was not found.' >&2
+    echo '  Install R (https://cran.r-project.org), or set RSCRIPT:' >&2
+  else
+    echo "[run] 找不到 Rscript。" >&2
+    echo "  请先安装 R（https://cran.r-project.org），或用环境变量指定：" >&2
+  fi
   echo '    RSCRIPT="/path/to/Rscript" bash run_xxx.sh ...        # macOS/Linux' >&2
   echo '    RSCRIPT="C:/Program Files/R/R-4.4.1/bin/x64/Rscript.exe" ...  # Windows' >&2
   exit 1

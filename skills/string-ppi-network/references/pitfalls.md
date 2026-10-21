@@ -1,3 +1,5 @@
+[简体中文](pitfalls.md) | [English](pitfalls.en.md)
+
 # 坑与实测基线
 
 ## A. 参考代码「注意事项」8 条的实测复核

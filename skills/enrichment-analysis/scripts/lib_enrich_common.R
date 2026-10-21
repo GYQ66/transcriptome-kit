@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## lib_enrich_common.R —— 富集分析技能的公共工具（被 01 / 02 / 03 三个脚本 source）
 ##
@@ -29,8 +40,8 @@ locate_lib <- function() {
             file.path(getwd(), "lib_enrich_common.R"))
   cand <- unique(cand)
   for (p in cand) if (file.exists(p)) return(normalizePath(p, mustWork = FALSE))
-  stop("找不到 lib_enrich_common.R。已试路径：\n  ", paste(cand, collapse = "\n  "),
-       "\n请用 run_enrich.sh 启动本技能脚本，或把环境变量 ENRICH_SKILL_SCRIPTS 指向 scripts/ 目录。",
+  stop(tk_t("找不到 lib_enrich_common.R。已试路径：\n  "), paste(cand, collapse = "\n  "),
+       tk_t("\n请用 run_enrich.sh 启动本技能脚本，或把环境变量 ENRICH_SKILL_SCRIPTS 指向 scripts/ 目录。"),
        call. = FALSE)
 }
 
@@ -39,7 +50,7 @@ locate_lib <- function() {
 ## 返回一个 named list，全部是字符串；取值用下面的 oa_* 系列。
 
 parse_args <- function(argv = NULL) {
-  if (is.null(argv)) argv <- commandArgs(trailingOnly = TRUE)
+  if (is.null(argv)) argv <- tk_args()
   out <- list()
   i <- 1L
   while (i <= length(argv)) {
@@ -71,7 +82,7 @@ oa_num <- function(o, k, default) {
   v <- oa(o, k, NULL)
   if (is.null(v)) return(default)
   x <- suppressWarnings(as.numeric(v))
-  if (is.na(x)) stop("参数 --", k, " 需要是数字，收到：", v, call. = FALSE)
+  if (is.na(x)) stop(tk_t("参数 --"), k, tk_t(" 需要是数字，收到："), v, call. = FALSE)
   x
 }
 oa_lgl <- function(o, k, default) {
@@ -105,7 +116,7 @@ resolve_species <- function(x, orgdb_override = NULL, kegg_override = NULL) {
     if (x0 == nm || x0 %in% tolower(SPECIES_TABLE[[nm]]$alias)) { key <- nm; break }
   }
   if (is.null(key)) {
-    stop("不认识的物种：", x, "\n本技能支持：",
+    stop(tk_t("不认识的物种："), x, tk_t("\n本技能支持："),
          paste(sprintf("%s(%s)", names(SPECIES_TABLE),
                        vapply(SPECIES_TABLE, function(s) s$orgdb, "")),
                collapse = "、"),
@@ -152,20 +163,20 @@ load_orgdb <- function(orgdb, sqlite = NULL) {
   db_file <- .find_orgdb_sqlite(orgdb, sqlite)
   if (!is.null(db_file)) {
     if (!requireNamespace("AnnotationDbi", quietly = TRUE)) {
-      stop("需要 AnnotationDbi 才能加载 ", basename(db_file), call. = FALSE)
+      stop(tk_t("需要 AnnotationDbi 才能加载 "), basename(db_file), call. = FALSE)
     }
-    message("[load_orgdb] 包里没有 ", orgdb, "，改为直接加载 sqlite：", db_file)
+    message(tk_t("[load_orgdb] 包里没有 "), orgdb, tk_t("，改为直接加载 sqlite："), db_file)
     db <- AnnotationDbi::loadDb(db_file)
     return(db)
   }
-  stop("缺少物种注释包 ", orgdb, "，也没找到可用的 ", orgdb,
-       ".sqlite。\n两条路：\n",
-       "  A) 装包（需联网；本机无 Rtools，源码安装会报 cmd 语法错误）：\n",
+  stop(tk_t("缺少物种注释包 "), orgdb, tk_t("，也没找到可用的 "), orgdb,
+       tk_t(".sqlite。\n两条路：\n"),
+       tk_t("  A) 装包（需联网；本机无 Rtools，源码安装会报 cmd 语法错误）：\n"),
        "     Rscript -e \"BiocManager::install('", orgdb, "', ask=FALSE, update=FALSE)\"\n",
-       "  B) 不装包，只下 sqlite：下载\n",
+       tk_t("  B) 不装包，只下 sqlite：下载\n"),
        "     https://bioconductor.org/packages/3.22/data/annotation/src/contrib/", orgdb,
-       "_<版本>.tar.gz\n",
-       "     解出 inst/extdata/", orgdb, ".sqlite，放到下列任一位置（或用 --orgdb_sqlite= 指定）：\n  ",
+       tk_t("_<版本>.tar.gz\n"),
+       tk_t("     解出 inst/extdata/"), orgdb, tk_t(".sqlite，放到下列任一位置（或用 --orgdb_sqlite= 指定）：\n  "),
        paste(default_orgdb_sqlite_dirs(), collapse = "\n  "),
        call. = FALSE)
 }
@@ -173,8 +184,8 @@ load_orgdb <- function(orgdb, sqlite = NULL) {
 ## ---- 读表 -----------------------------------------------------------------
 
 read_table_robust <- function(path, what = "输入表") {
-  if (is.null(path) || !nzchar(path)) stop("没有提供", what, "路径", call. = FALSE)
-  if (!file.exists(path)) stop("找不到", what, "：", path, call. = FALSE)
+  if (is.null(path) || !nzchar(path)) stop(tk_t("没有提供"), what, tk_t("路径"), call. = FALSE)
+  if (!file.exists(path)) stop(tk_t("找不到"), what, "：", path, call. = FALSE)
   ext <- tolower(tools::file_ext(path))
   if (ext %in% c("txt", "tsv")) {
     df <- utils::read.delim(path, check.names = FALSE, stringsAsFactors = FALSE,
@@ -183,7 +194,7 @@ read_table_robust <- function(path, what = "输入表") {
     df <- utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE,
                           quote = "\"", comment.char = "", na.strings = c("NA", ""))
   }
-  if (nrow(df) == 0) stop(what, " 是空表：", path, call. = FALSE)
+  if (nrow(df) == 0) stop(what, tk_t(" 是空表："), path, call. = FALSE)
   ## write.csv(row.names = TRUE) 产出的行名列列名是空字符串（表头形如 "","logFC"...）。
   ## R 里 df[[""]] 取不到东西，但 df[["rownames1"]] 可以 —— 统一改名，后续按名访问。
   nm <- names(df)
@@ -200,7 +211,7 @@ pick_gene_col <- function(df, gene_col = NULL) {
   if (!is.null(gene_col) && nzchar(gene_col)) {
     i <- which(tolower(nm) == tolower(gene_col))
     if (!length(i)) {
-      stop("--gene_col=", gene_col, " 不在表里。可用列名：",
+      stop("--gene_col=", gene_col, tk_t(" 不在表里。可用列名："),
            paste(nm, collapse = ", "), call. = FALSE)
     }
     return(nm[i[1]])
@@ -217,7 +228,7 @@ pick_gene_col <- function(df, gene_col = NULL) {
     v <- suppressWarnings(as.character(v))
     if (sum(!is.na(v) & nzchar(v)) > 0) return(c)
   }
-  stop("表里找不到任何可用作基因名的列，请用 --gene_col 指定。\n可用列名：",
+  stop(tk_t("表里找不到任何可用作基因名的列，请用 --gene_col 指定。\n可用列名："),
        paste(nm, collapse = ", "), call. = FALSE)
 }
 
@@ -229,7 +240,7 @@ pick_col <- function(df, col = NULL, candidates = character(0), what = "列") {
   if (!is.null(col) && nzchar(col)) {
     i <- which(tolower(nm) == tolower(col))
     if (!length(i)) {
-      stop("找不到", what, " '", col, "'。可用列名：", paste(nm, collapse = ", "),
+      stop(tk_t("找不到"), what, " '", col, tk_t("'。可用列名："), paste(nm, collapse = ", "),
            call. = FALSE)
     }
     return(nm[i[1]])
@@ -251,7 +262,7 @@ pick_col <- function(df, col = NULL, candidates = character(0), what = "列") {
 
 dir_create <- function(p) {
   if (!dir.exists(p)) dir.create(p, recursive = TRUE, showWarnings = FALSE)
-  if (!dir.exists(p)) stop("无法创建目录（常见原因是路径含非 ASCII 字符时的 locale 问题）：",
+  if (!dir.exists(p)) stop(tk_t("无法创建目录（常见原因是路径含非 ASCII 字符时的 locale 问题）："),
                            p, call. = FALSE)
   invisible(p)
 }
@@ -387,7 +398,7 @@ read_gmt_file <- function(path) {
   ## data.frame(term=..., gene=...) 会因为行数不一致报
   ## "arguments imply differing number of rows"。
   parts <- parts[vapply(parts, length, 1L) >= 3L]
-  if (!length(parts)) stop("GMT 文件里没有可解析的基因集：", path, call. = FALSE)
+  if (!length(parts)) stop(tk_t("GMT 文件里没有可解析的基因集："), path, call. = FALSE)
   term <- vapply(parts, `[`, "", 1L)
   gene <- unlist(lapply(parts, function(p) p[-c(1L, 2L)]), use.names = FALSE)
   ns   <- vapply(parts, function(p) length(p) - 2L, 1L)
@@ -407,7 +418,7 @@ resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL) {
   }
   ## 1) 显式给出的 .gmt 文件
   for (f in gmt_files) {
-    if (!file.exists(f)) stop("找不到 GMT 文件：", f, call. = FALSE)
+    if (!file.exists(f)) stop(tk_t("找不到 GMT 文件："), f, call. = FALSE)
     coll <- sub("\\.gmt$", "", basename(f), ignore.case = TRUE)
     add(coll, read_gmt_file(f))
   }
@@ -416,14 +427,14 @@ resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL) {
     if (file.exists(tok)) { add(sub("\\.gmt$", "", basename(tok), ignore.case = TRUE), read_gmt_file(tok)); next }
     up <- toupper(tok)
     if (!up %in% names(GMT_SEMANTIC)) {
-      stop("不认识的集合名：", tok, "\n可用：",
+      stop(tk_t("不认识的集合名："), tok, tk_t("\n可用："),
            paste(sort(names(GMT_SEMANTIC)), collapse = ", "),
-           "\n也可以直接给 .gmt 文件路径。", call. = FALSE)
+           tk_t("\n也可以直接给 .gmt 文件路径。"), call. = FALSE)
     }
     spec <- GMT_SEMANTIC[[up]]
     if (!length(gmt_dirs)) {
-      stop("要按集合名（", tok, "）取 GMT，但没有找到 GMT 目录。\n",
-           "请用 --gmt_dir=<含 *.gmt 的目录> 指定，或直接用 --gmt=<文件路径>。",
+      stop(tk_t("要按集合名（"), tok, tk_t("）取 GMT，但没有找到 GMT 目录。\n"),
+           tk_t("请用 --gmt_dir=<含 *.gmt 的目录> 指定，或直接用 --gmt=<文件路径>。"),
            call. = FALSE)
     }
     files <- unlist(lapply(gmt_dirs, function(d) list.files(d, pattern = "\\.gmt$",
@@ -432,18 +443,18 @@ resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL) {
                     use.names = FALSE)
     files <- files[grepl(spec$file, tolower(basename(files)))]
     if (!length(files)) {
-      stop("在 GMT 目录里找不到集合 ", tok, " 对应的文件（应匹配 '", spec$file, "'）。\n",
-           "已搜索目录：", paste(gmt_dirs, collapse = ", "), call. = FALSE)
+      stop(tk_t("在 GMT 目录里找不到集合 "), tok, tk_t(" 对应的文件（应匹配 '"), spec$file, "'）。\n",
+           tk_t("已搜索目录："), paste(gmt_dirs, collapse = ", "), call. = FALSE)
     }
     files <- sort(files, decreasing = TRUE)   # 版本号大的优先
     f <- files[1]
     t2g <- read_gmt_file(f)
     if (!is.null(spec$filter)) t2g <- t2g[grepl(spec$filter, t2g$term), , drop = FALSE]
     if (!nrow(t2g)) {
-      stop("集合 ", tok, " 过滤后为空（filter='", spec$filter, "'），检查 GMT 文件：", f,
+      stop(tk_t("集合 "), tok, tk_t(" 过滤后为空（filter='"), spec$filter, tk_t("'），检查 GMT 文件："), f,
            call. = FALSE)
     }
-    note(sprintf("  [GMT] %-10s <- %s  (%d 个基因集, %d 条基因条目)",
+    note(sprintf(tk_t("  [GMT] %-10s <- %s  (%d 个基因集, %d 条基因条目)"),
                  tok, basename(f), length(unique(t2g$term)), nrow(t2g)))
     add(up, t2g)
   }
@@ -611,8 +622,8 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
     ## 2) 没有清单：按文件名约定在目录里找
     d <- if (!is.null(geo_dir) && nzchar(geo_dir)) geo_dir else NULL
     if (is.null(d) || !dir.exists(d)) {
-      stop("--geo_dir 指向的目录不存在：", ifelse(is.null(d), "(未提供)", d),
-           "\n也可以直接给 --geo_manifest=<..._for_enrichment.txt>。", call. = FALSE)
+      stop(tk_t("--geo_dir 指向的目录不存在："), ifelse(is.null(d), tk_t("(未提供)"), d),
+           tk_t("\n也可以直接给 --geo_manifest=<..._for_enrichment.txt>。"), call. = FALSE)
     }
     out$source <- "filename"
     out$dir <- d
@@ -625,7 +636,7 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
     fall <- list.files(d, pattern = paste0(pat, "_all\\.csv$"), full.names = TRUE)
     if (is.null(geo_prefix) || !nzchar(geo_prefix)) {
       if (length(fall) > 1L) {
-        stop("目录里有多个 *_all.csv，无法确定用哪一个，请用 --geo_prefix= 指定：\n  ",
+        stop(tk_t("目录里有多个 *_all.csv，无法确定用哪一个，请用 --geo_prefix= 指定：\n  "),
              paste(basename(fall), collapse = "\n  "), call. = FALSE)
       }
       ## 用 _all.csv 的前缀去配 _DEG.csv
@@ -635,8 +646,8 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
       }
     }
     if (!length(fall) && !length(fdeg)) {
-      stop("在 ", d, " 里没找到 geo 的 *_all.csv / *_DEG.csv。\n",
-           "请确认 --geo_dir 是 geo 02_deg_plots.R 的产物目录（它没有 --outdir，产物落在运行目录）。",
+      stop(tk_t("在 "), d, tk_t(" 里没找到 geo 的 *_all.csv / *_DEG.csv。\n"),
+           tk_t("请确认 --geo_dir 是 geo 02_deg_plots.R 的产物目录（它没有 --outdir，产物落在运行目录）。"),
            call. = FALSE)
     }
     out$prefix <- sub("_all\\.csv$", "", basename(fall[1] %||% fdeg[1]))
@@ -659,7 +670,7 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
 
   if (verbose) print_geo_handoff(out)
   if (!out$ok) {
-    stop("geo 交接失败：没有可用的 ORA 输入文件。", call. = FALSE)
+    stop(tk_t("geo 交接失败：没有可用的 ORA 输入文件。"), call. = FALSE)
   }
   out
 }
@@ -668,32 +679,32 @@ resolve_geo_inputs <- function(geo_dir = NULL, geo_prefix = NULL, manifest = NUL
 print_geo_handoff <- function(g) {
   if (is.null(g)) return(invisible(NULL))
   note("")
-  note("[geo 交接] ", if (isTRUE(g$source == "manifest"))
-    paste0("读到清单 ", basename(g$manifest)) else "按文件名约定识别")
-  note("  目录   : ", g$dir)
-  note("  前缀   : ", g$prefix)
+  note(tk_t("[geo 交接] "), if (isTRUE(g$source == "manifest"))
+    paste0(tk_t("读到清单 "), basename(g$manifest)) else tk_t("按文件名约定识别"))
+  note(tk_t("  目录   : "), g$dir)
+  note(tk_t("  前缀   : "), g$prefix)
   if (!is.null(g$contrast)) {
-    note("  对比   : ", g$contrast,
-         if (!is.null(g$groups)) paste0("   （分组 ", g$groups,
+    note(tk_t("  对比   : "), g$contrast,
+         if (!is.null(g$groups)) paste0(tk_t("   （分组 "), g$groups,
                                         if (!is.null(g$n_per_group))
-                                          paste0(" 各 ", g$n_per_group, " 例") else "", "）") else "")
+                                          paste0(tk_t(" 各 "), g$n_per_group, tk_t(" 例")) else "", "）") else "")
   }
   if (!is.null(g$n_up) || !is.null(g$n_down)) {
-    note("  geo 判定: 上调 ", g$n_up %||% "?", " / 下调 ", g$n_down %||% "?")
+    note(tk_t("  geo 判定: 上调 "), g$n_up %||% "?", tk_t(" / 下调 "), g$n_down %||% "?")
   }
-  note("  ORA 输入: ", if (is.null(g$deg)) "(无)" else basename(g$deg),
-       if (isTRUE(g$deg_is_all)) "   ← 注意是 _all.csv，会按阈值重新筛" else
-         "   （geo 已筛过，默认不再二次筛）")
-  note("  GSEA 输入: ", if (is.null(g$all)) "(无 *_all.csv)" else basename(g$all),
-       "   （全部基因，按 logFC 排序）")
+  note(tk_t("  ORA 输入: "), if (is.null(g$deg)) tk_t("(无)") else basename(g$deg),
+       if (isTRUE(g$deg_is_all)) tk_t("   ← 注意是 _all.csv，会按阈值重新筛") else
+         tk_t("   （geo 已筛过，默认不再二次筛）"))
+  note(tk_t("  GSEA 输入: "), if (is.null(g$all)) tk_t("(无 *_all.csv)") else basename(g$all),
+       tk_t("   （全部基因，按 logFC 排序）"))
   if (!is.null(g$p_col)) {
-    note("  列名   : gene=", g$gene_col %||% "自动识别",
-         "  logFC=", g$logfc_col %||% "自动识别", "  p=", g$p_col,
+    note(tk_t("  列名   : gene="), g$gene_col %||% tk_t("自动识别"),
+         "  logFC=", g$logfc_col %||% tk_t("自动识别"), "  p=", g$p_col,
          if (!is.null(g$change_col)) paste0("  change=", g$change_col) else "")
   }
   if (!is.null(g$contrast_num) || !is.null(g$contrast_den)) {
-    note("  方向   : ", g$contrast_num %||% "?", " 减 ", g$contrast_den %||% "?",
-         "（logFC 为正 = ", g$contrast_num %||% "?", " 更高）")
+    note(tk_t("  方向   : "), g$contrast_num %||% "?", tk_t(" 减 "), g$contrast_den %||% "?",
+         tk_t("（logFC 为正 = "), g$contrast_num %||% "?", tk_t(" 更高）"))
   }
   invisible(NULL)
 }
@@ -712,24 +723,24 @@ default_rules_path <- function() {
 load_func_rules <- function(path = NULL) {
   if (is.null(path) || !nzchar(path)) path <- default_rules_path()
   if (is.null(path) || !file.exists(path)) {
-    stop("找不到功能分类规则表（functional-rules.tsv）。\n",
-         "请用 --rules=<tsv> 指定，或确认技能目录下 references/functional-rules.tsv 存在。",
+    stop(tk_t("找不到功能分类规则表（functional-rules.tsv）。\n"),
+         tk_t("请用 --rules=<tsv> 指定，或确认技能目录下 references/functional-rules.tsv 存在。"),
          call. = FALSE)
   }
   r <- utils::read.delim(path, stringsAsFactors = FALSE, quote = "", comment.char = "",
                          check.names = FALSE)
   need <- c("category", "subcategory", "pattern")
   if (!all(need %in% names(r))) {
-    stop("规则表必须含 category / subcategory / pattern 三列（制表符分隔）：", path,
+    stop(tk_t("规则表必须含 category / subcategory / pattern 三列（制表符分隔）："), path,
          call. = FALSE)
   }
   r <- r[nzchar(trimws(r$pattern)), , drop = FALSE]
-  if (!nrow(r)) stop("规则表里没有有效行：", path, call. = FALSE)
+  if (!nrow(r)) stop(tk_t("规则表里没有有效行："), path, call. = FALSE)
   for (i in seq_len(nrow(r))) {
     ok <- tryCatch({grepl(r$pattern[i], "test", perl = TRUE); TRUE},
                    error = function(e) FALSE)
     if (!ok) {
-      stop("规则表第 ", i + 1, " 行的正则表达式无效：", r$pattern[i], call. = FALSE)
+      stop(tk_t("规则表第 "), i + 1, tk_t(" 行的正则表达式无效："), r$pattern[i], call. = FALSE)
     }
   }
   attr(r, "path") <- path
@@ -786,16 +797,16 @@ dedup_by_jaccard <- function(gene_str, p_adj, thr = 0.5) {
 
 check_env <- function() {
   if (is.na(Sys.getenv("TMP", NA)) || !dir.exists(Sys.getenv("TMP"))) {
-    note("⚠ 环境变量 TMP 未指向可用目录，R 的 tempdir() 可能出问题。")
-    note("  请用 run_enrich.sh 启动脚本，或在 R 启动前把 TMP/TEMP/TMPDIR 指向一个纯 ASCII 目录")
+    note(tk_t("⚠ 环境变量 TMP 未指向可用目录，R 的 tempdir() 可能出问题。"))
+    note(tk_t("  请用 run_enrich.sh 启动脚本，或在 R 启动前把 TMP/TEMP/TMPDIR 指向一个纯 ASCII 目录"))
   }
   if (!nzchar(Sys.getenv("COMSPEC", ""))) {
-    note("⚠ 环境变量 COMSPEC 为空，R 的 shell() 可能报 \"'/c' not found\"。")
+    note(tk_t("⚠ 环境变量 COMSPEC 为空，R 的 shell() 可能报 \"'/c' not found\"。"))
   }
   lc <- Sys.getenv("LC_ALL", "")
   if (nzchar(lc) && grepl("^C(\\.|$)", lc)) {
-    note("⚠ 检测到 LC_ALL=", lc, "。Windows 版 R 会退化成 C locale，",
-         "此时含非 ASCII 字符的路径无法寻址，请改用 run_enrich.sh 启动。")
+    note(tk_t("⚠ 检测到 LC_ALL="), lc, tk_t("。Windows 版 R 会退化成 C locale，"),
+         tk_t("此时含非 ASCII 字符的路径无法寻址，请改用 run_enrich.sh 启动。"))
   }
   invisible(TRUE)
 }
@@ -803,15 +814,16 @@ check_env <- function() {
 print_banner <- function(script, subtitle) {
   note(strrep("=", 72))
   note(script, " —— ", subtitle)
-  note("时间：", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
+  note(tk_t("时间："), format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
   note("R：", R.version.string, "   libPaths[1]：", .libPaths()[1])
   note(strrep("=", 72))
 }
 
 print_args <- function(o) {
-  if (!length(o)) { note("（无参数）"); return(invisible(NULL)) }
+  if (!length(o)) { note(tk_t("（无参数）")); return(invisible(NULL)) }
   for (k in setdiff(names(o), ".positional")) {
     note(sprintf("  %-18s = %s", k, o[[k]]))
   }
   invisible(NULL)
 }
+

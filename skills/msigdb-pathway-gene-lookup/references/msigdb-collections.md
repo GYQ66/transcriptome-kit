@@ -1,3 +1,5 @@
+[简体中文](msigdb-collections.md) | [English](msigdb-collections.en.md)
+
 # MSigDB 集合说明与数据核对
 
 > **该用哪一个集合？** 见 `references/collection-selection-guide.md`（按组织 + 实验类型的选择矩阵）

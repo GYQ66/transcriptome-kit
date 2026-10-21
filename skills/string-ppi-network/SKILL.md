@@ -1,8 +1,14 @@
 ---
 name: string-ppi-network
-description: 用 STRING 数据库构建蛋白互作（PPI）网络的参数化流程 —— 基因列表（可带 logFC）→ symbol 映射到 STRING_id → 取互作边（combined_score）→ igraph 建图 → ggraph 出图（节点颜色=logFC，线宽=互作置信度），始终同时输出 PDF+PNG+SVG 三格式。默认生成自包含 HTML 交互式布局编辑器：浏览器里拖动节点摆位 → 导出坐标 CSV → --positions 回读重跑即按摆位出图（manual 布局）。取数支持三个引擎：STRINGdb（Bioconductor 包，与参考代码完全一致）、STRING REST API（不依赖任何 Bioconductor 包，推荐）、本地 STRING 数据文件（完全离线）。参考代码来自「STRINGdb：在R语言中构建STRING蛋白互作网络」（复现 Nature s41586-024-08533-3 Fig.1.d：KBTBD4 突变型 vs 野生型显著下调蛋白的互作网络）。当用户提到 STRING / STRINGdb / 蛋白互作网络 / PPI 网络 / 互作网络 / protein-protein interaction / get_interactions / STRING 映射 / combined_score / 置信度评分 / 互作置信度 / 节点颜色 logFC / 线宽表示置信度 / stress 布局 / ggraph 网络图 / 蛋白网络图 / hub 蛋白 / Cytoscape graphml / 物种 9606 / 用差异蛋白画互作网络 / 拖动节点 / 拖拽摆位 / 交互式布局 / 手动布局 / positions / layout editor / SVG 输出 / 三格式输出 时使用。
-agent_created: true
+description: 用 STRING 数据库构建蛋白互作（PPI）网络的参数化流程 —— 基因列表（可带 logFC）→ symbol 映射到 STRING_id → 取互作边（combined_score）→ igraph 建图 → ggraph 出图（节点颜色=logFC，线宽=互作置信度），始终同时输出 PDF+PNG+SVG 三格式。默认生成自包含 HTML 交互式布局编辑器：浏览器里拖动节点摆位 → 导出坐标 CSV → --positions 回读重跑即按摆位出图（manual 布局）。取数支持三个引擎：STRINGdb（Bioconductor 包，与参考代码完全一致）、STRING REST API（不依赖任何 Bioconductor 包，推荐）、本地 STRING 数据文件（完全离线）。参考代码来自「STRINGdb：在R语言中构建STRING蛋白互作网络」（复现 Nature s41586-024-08533-3 Fig.1.d：KBTBD4 突变型 vs 野生型显著下调蛋白的互作网络）。当用户提到 STRING / STRINGdb / 蛋白互作网络 / PPI 网络 / 互作网络 / protein-protein interaction / get_interactions / STRING 映射 / combined_score / 置信度评分 / 互作置信度 / 节点颜色 logFC / 线宽表示置信度 / stress 布局 / ggraph 网络图 / 蛋白网络图 / hub 蛋白 / Cytoscape graphml / 物种 9606 / 用差异蛋白画互作网络 / 拖动节点 / 拖拽摆位 / 交互式布局 / 手动布局 / positions / layout editor / SVG 输出 / 三格式输出 时使用。 Build STRING protein interaction networks and edit node positions.
+metadata:
+  agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # STRING 蛋白互作网络：查询 → 建图 → 可视化
 

@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## 01_enrich_ora.R —— 过表达富集分析（ORA）：GO / KEGG / 自定义 MSigDB 基因集
 ##
@@ -32,12 +43,12 @@ t0 <- Sys.time()
   cand <- c(cand, file.path(.get_script_dir(), "lib_enrich_common.R"),
             file.path(getwd(), "lib_enrich_common.R"))
   for (p in unique(cand)) if (file.exists(p)) return(p)
-  stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
-       "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
+  stop(tk_t("找不到 lib_enrich_common.R。已试：\n  "), paste(unique(cand), collapse = "\n  "),
+       tk_t("\n请用 run_enrich.sh 启动本脚本。"), call. = FALSE)
 }
 source(.find_lib())
 
-USAGE <- '
+USAGE <- tk_t('
 01_enrich_ora.R —— 过表达富集分析（GO / KEGG / MSigDB GMT）
 
 输入（三选一）：
@@ -88,7 +99,7 @@ USAGE <- '
 示例：
   bash run_enrich.sh 01_enrich_ora.R --deg=GSE62452_T_all.csv --species=human \\
     --outdir=./enrich --gmt_sets=H
-'
+')
 
 ## ---- 参数 -----------------------------------------------------------------
 opt <- parse_args()
@@ -131,8 +142,8 @@ if (geo_mode) {
 }
 
 if (is.null(deg_path) && is.null(list_path)) {
-  stop("必须给 --geo_dir=（从 GEO 差异分析接手）、--gene_list=<基因列表>、"
-       , "--deg=<差异分析表> 三者之一。", call. = FALSE)
+  stop(tk_t("必须给 --geo_dir=（从 GEO 差异分析接手）、--gene_list=<基因列表>、")
+       , tk_t("--deg=<差异分析表> 三者之一。"), call. = FALSE)
 }
 outdir <- oa(opt, "outdir", outdir)
 prefix <- oa(opt, "prefix", NULL)
@@ -169,7 +180,7 @@ dir_create(outdir)
 start_log(file.path(outdir, paste0(prefix, "_01_ORA.log")))
 on.exit(close_log(), add = TRUE)
 
-print_banner("01_enrich_ora.R", "ORA 富集分析（GO / KEGG / MSigDB）")
+print_banner("01_enrich_ora.R", tk_t("ORA 富集分析（GO / KEGG / MSigDB）"))
 print_args(opt)
 if (!is.null(geo)) print_geo_handoff(geo)
 check_env()
@@ -178,13 +189,13 @@ note("")
 ## ---- 需要哪些 R 包 ---------------------------------------------------------
 need <- c("clusterProfiler", "AnnotationDbi")
 for (p in need) if (!requireNamespace(p, quietly = TRUE)) {
-  stop("缺少 R 包：", p, call. = FALSE)
+  stop(tk_t("缺少 R 包："), p, call. = FALSE)
 }
 suppressPackageStartupMessages({
   library(clusterProfiler)
   library(AnnotationDbi)
 })
-note("物种：", sp$label, "  OrgDb=", sp$orgdb, "  KEGG=", sp$kegg)
+note(tk_t("物种："), sp$label, "  OrgDb=", sp$orgdb, "  KEGG=", sp$kegg)
 orgdb <- load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL))
 
 ## ---- 组装基因集 -----------------------------------------------------------
@@ -197,14 +208,14 @@ if (!is.null(list_path)) {
   gl <- unlist(strsplit(gl, "[,\t;[:space:]]+"))
   gl <- trimws(gl); gl <- gl[nzchar(gl)]
   gl <- unique(gl)
-  if (!length(gl)) stop("--gene_list 文件里没有解析到任何基因：", list_path, call. = FALSE)
+  if (!length(gl)) stop(tk_t("--gene_list 文件里没有解析到任何基因："), list_path, call. = FALSE)
   sets[[list_name]] <- gl
-  note(sprintf("[基因集] %-10s <- %s（直接给的列表，%d 个基因）",
+  note(sprintf(tk_t("[基因集] %-10s <- %s（直接给的列表，%d 个基因）"),
                list_name, basename(list_path), length(gl)))
 }
 
 if (!is.null(deg_path)) {
-  deg <- read_table_robust(deg_path, "差异分析表")
+  deg <- read_table_robust(deg_path, tk_t("差异分析表"))
   gene_col  <- pick_gene_col(deg, oa(opt, "gene_col", NULL))
   logfc_col <- pick_col(deg, oa(opt, "logfc_col", NULL),
                         c("logfc", "log2fc", "log2foldchange", "logfc", "fc"))
@@ -220,22 +231,22 @@ if (!is.null(deg_path)) {
       pick_col(deg, oa(opt, "ora_p_type", NULL), character(0))
     }
   }
-  if (is.na(gene_col)) stop("无法识别基因名列，请用 --gene_col 指定。", call. = FALSE)
-  if (is.na(p_col))    stop("无法识别 p 值列，请用 --p_col 指定。可用列名：",
+  if (is.na(gene_col)) stop(tk_t("无法识别基因名列，请用 --gene_col 指定。"), call. = FALSE)
+  if (is.na(p_col))    stop(tk_t("无法识别 p 值列，请用 --p_col 指定。可用列名："),
                             paste(names(deg), collapse = ", "), call. = FALSE)
-  note(sprintf("[列识别] 基因名 = %s   显著性 = %s   logFC = %s",
-               gene_col, p_col, if (is.na(logfc_col)) "（未找到）" else logfc_col))
+  note(sprintf(tk_t("[列识别] 基因名 = %s   显著性 = %s   logFC = %s"),
+               gene_col, p_col, if (is.na(logfc_col)) tk_t("（未找到）") else logfc_col))
   genes_all <- unique(as.character(deg[[gene_col]]))
   genes_all <- genes_all[!is.na(genes_all) & nzchar(genes_all)]
 
   pv <- suppressWarnings(as.numeric(deg[[p_col]]))
   keep <- !is.na(pv) & pv <= ora_p
-  note(sprintf("[输入表] %s  共 %d 行 / %d 个唯一基因", basename(deg_path),
+  note(sprintf(tk_t("[输入表] %s  共 %d 行 / %d 个唯一基因"), basename(deg_path),
                nrow(deg), length(genes_all)))
   if (ora_p >= 1) {
-    note(sprintf("[筛选] 不二次筛选（--ora_p=1）：表里 %d 行全部进入下一步", nrow(deg)))
+    note(sprintf(tk_t("[筛选] 不二次筛选（--ora_p=1）：表里 %d 行全部进入下一步"), nrow(deg)))
   } else {
-    note(sprintf("[显著性] %s <= %s  ->  %d 个基因", p_col, format(ora_p), sum(keep)))
+    note(sprintf(tk_t("[显著性] %s <= %s  ->  %d 个基因"), p_col, format(ora_p), sum(keep)))
   }
   g_sig <- unique(as.character(deg[[gene_col]][keep]))
 
@@ -245,12 +256,12 @@ if (!is.null(deg_path)) {
   ##                  这样 up/down 与 geo 那次差异分析的口径**逐字一致**
   split_by <- tolower(oa(opt, "split_by", "logfc"))
   if (!split_by %in% c("logfc", "change")) {
-    stop("--split_by 只能是 logfc 或 change，收到：", split_by, call. = FALSE)
+    stop(tk_t("--split_by 只能是 logfc 或 change，收到："), split_by, call. = FALSE)
   }
   chg_col <- pick_col(deg, oa(opt, "change_col", NULL),
                       c("change", "regulation", "updown", "direction"))
   if (split_by == "change" && is.na(chg_col)) {
-    note("⚠ 指定了 --split_by=change，但表里没有 change 列，退回按 logFC 拆。")
+    note(tk_t("⚠ 指定了 --split_by=change，但表里没有 change 列，退回按 logFC 拆。"))
     split_by <- "logfc"
   }
 
@@ -260,12 +271,12 @@ if (!is.null(deg_path)) {
   if (split_by == "change") {
     chg <- toupper(trimws(as.character(deg[[chg_col]])))
     keep_chg <- keep & chg %in% c("UP", "DOWN")
-    note(sprintf("[拆分口径] change 列「%s」：UP %d / DOWN %d / 其他 %d",
+    note(sprintf(tk_t("[拆分口径] change 列「%s」：UP %d / DOWN %d / 其他 %d"),
                  chg_col, sum(keep_chg & chg == "UP"), sum(keep_chg & chg == "DOWN"),
                  sum(!chg %in% c("UP", "DOWN", "NOT"))))
     if (sum(keep_chg) == 0) {
-      note("⚠ change 列里没有 UP/DOWN（当前取值：",
-           paste(unique(chg), collapse = "/"), "），退回按 logFC 拆。")
+      note(tk_t("⚠ change 列里没有 UP/DOWN（当前取值："),
+           paste(unique(chg), collapse = "/"), tk_t("），退回按 logFC 拆。"))
       split_by <- "logfc"
     }
   }
@@ -283,7 +294,7 @@ if (!is.null(deg_path)) {
       } else if (d == "deg") {
         sets[["deg"]] <- genes_all
       } else {
-        stop("不认识的 --direction 取值：", d, "（可用 all / up / down / deg）", call. = FALSE)
+        stop(tk_t("不认识的 --direction 取值："), d, tk_t("（可用 all / up / down / deg）"), call. = FALSE)
       }
     }
     note(sprintf("  all(%d) = up(%d) + down(%d)  %s",
@@ -292,7 +303,7 @@ if (!is.null(deg_path)) {
                  if (is.null(sets[["down"]])) 0L else length(sets[["down"]]),
                  if (length(sets[["all"]]) ==
                      (if (is.null(sets[["up"]])) 0L else length(sets[["up"]])) +
-                     (if (is.null(sets[["down"]])) 0L else length(sets[["down"]]))) "✓" else "⚠ 对不上"))
+                     (if (is.null(sets[["down"]])) 0L else length(sets[["down"]]))) "✓" else tk_t("⚠ 对不上")))
   } else {
   ## 注意：--ora_logfc 对 all 也生效，这样 all 恒等于 up ∪ down，三套结果的基因数能对上账。
   ## （若想让 all = 全部显著基因、不管 logFC，就写 --ora_logfc=0。）
@@ -305,7 +316,7 @@ if (!is.null(deg_path)) {
       sets[["all"]] <- if (!is.null(lfc)) unique(as.character(deg[[gene_col]][keep_lfc])) else g_sig
     } else if (d %in% c("up", "down")) {
       if (is.null(lfc)) {
-        note("⚠ 表里没找到 logFC 列，跳过 ", d, " 这一套（请用 --logfc_col 指定）")
+        note(tk_t("⚠ 表里没找到 logFC 列，跳过 "), d, tk_t(" 这一套（请用 --logfc_col 指定）"))
         next
       }
       sel <- keep & !is.na(lfc) &
@@ -314,47 +325,47 @@ if (!is.null(deg_path)) {
     } else if (d == "deg") {
       sets[["deg"]] <- genes_all
     } else {
-      stop("不认识的 --direction 取值：", d, "（可用 all / up / down / deg）", call. = FALSE)
+      stop(tk_t("不认识的 --direction 取值："), d, tk_t("（可用 all / up / down / deg）"), call. = FALSE)
     }
   }
   if (!is.null(lfc) && ora_logfc > 0) {
-    note(sprintf("[logFC 阈值] |logFC| >= %s（对 all / up / down 都生效）", ora_logfc))
-    note(sprintf("  因而 all(%d) = up(%d) + down(%d)  %s",
+    note(sprintf(tk_t("[logFC 阈值] |logFC| >= %s（对 all / up / down 都生效）"), ora_logfc))
+    note(sprintf(tk_t("  因而 all(%d) = up(%d) + down(%d)  %s"),
                  length(sets[["all"]]),
                  if (is.null(sets[["up"]])) 0L else length(sets[["up"]]),
                  if (is.null(sets[["down"]])) 0L else length(sets[["down"]]),
                  if (!is.null(sets[["all"]]) && !is.null(sets[["up"]]) && !is.null(sets[["down"]])) {
-                   if (length(sets[["all"]]) == length(sets[["up"]]) + length(sets[["down"]])) "✓" else "⚠ 对不上"
+                   if (length(sets[["all"]]) == length(sets[["up"]]) + length(sets[["down"]])) "✓" else tk_t("⚠ 对不上")
                  } else ""))
   }
   }
   ## 背景集
   universe <- NULL
   if (universe_mode == "geo_all") {
-    if (is.null(geo$all) || !file.exists(geo$all)) stop("GEO all-tested results are required for the default RNA-seq ORA background", call. = FALSE)
-    udat <- read_table_robust(geo$all, "ORA 背景表")
+    if (is.null(geo$all) || !file.exists(geo$all)) stop(tk_t("GEO all-tested results are required for the default RNA-seq ORA background"), call. = FALSE)
+    udat <- read_table_robust(geo$all, tk_t("ORA 背景表"))
     u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
-    if (is.na(u_gene_col)) stop("无法从 GEO all.csv 中识别背景基因列", call. = FALSE)
+    if (is.na(u_gene_col)) stop(tk_t("无法从 GEO all.csv 中识别背景基因列"), call. = FALSE)
     universe <- unique(as.character(udat[[u_gene_col]]))
     universe <- universe[!is.na(universe) & nzchar(universe)]
-    note("[背景集] GEO 分析默认使用所有被检验基因：", length(universe), " 个")
+    note(tk_t("[背景集] GEO 分析默认使用所有被检验基因："), length(universe), tk_t(" 个"))
   } else if (universe_mode == "deg") {
     universe <- genes_all
-    note("[背景集] --universe=deg：使用输入表里全部 ", length(universe), " 个基因作背景")
+    note(tk_t("[背景集] --universe=deg：使用输入表里全部 "), length(universe), tk_t(" 个基因作背景"))
   } else if (universe_mode != "none") {
     if (file.exists(universe_mode)) {
       if (grepl("\\.(csv|tsv)$", universe_mode, ignore.case = TRUE)) {
-        udat <- read_table_robust(universe_mode, "ORA 背景表")
+        udat <- read_table_robust(universe_mode, tk_t("ORA 背景表"))
         u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
-        if (is.na(u_gene_col)) stop("无法从背景表识别基因列", call. = FALSE)
+        if (is.na(u_gene_col)) stop(tk_t("无法从背景表识别基因列"), call. = FALSE)
         universe <- unique(trimws(as.character(udat[[u_gene_col]])))
       } else {
         universe <- unique(trimws(readLines(universe_mode, warn = FALSE)))
       }
       universe <- universe[nzchar(universe)]
-      note("[背景集] 来自文件 ", universe_mode, "：", length(universe), " 个基因")
+      note(tk_t("[背景集] 来自文件 "), universe_mode, "：", length(universe), tk_t(" 个基因"))
     } else {
-      stop("--universe 只能是 none / deg / 一个基因列表文件路径", call. = FALSE)
+      stop(tk_t("--universe 只能是 none / deg / 一个基因列表文件路径"), call. = FALSE)
     }
   }
 } else {
@@ -362,7 +373,7 @@ if (!is.null(deg_path)) {
 }
 
 sets <- sets[vapply(sets, length, 1L) > 0]
-if (!length(sets)) stop("没有任何可用的基因集（筛完是空的）。请放宽 --ora_p / --ora_logfc。",
+if (!length(sets)) stop(tk_t("没有任何可用的基因集（筛完是空的）。请放宽 --ora_p / --ora_logfc。"),
                         call. = FALSE)
 
 ## 基因集过大的告警：ORA 的意义是"少数基因里某条通路被过度代表"，
@@ -370,13 +381,13 @@ if (!length(sets)) stop("没有任何可用的基因集（筛完是空的）。�
 big <- names(sets)[vapply(sets, length, 1L) > 2000]
 if (length(big)) {
   note("")
-  note("⚠ 基因集偏大：",
-       paste(sprintf("%s(%d 个)", big, vapply(sets[big], length, 1L)), collapse = "、"))
-  note("  ORA 的假设是「一撮基因里某条通路被过度代表」。几千个基因做 ORA 往往只是把")
-  note("  全基因组背景重抄一遍，结果几乎什么都显著、也就没有信息量。建议加上")
-  note("    --ora_logfc=1          （补一个 |logFC| 阈值，与 filtered_DEGs 那套口径一致）")
-  note("    --ora_p_type=P.Value   （或换一个更宽的 p 口径）")
-  note("  或者干脆把已经筛好的 DEG 表 / 基因列表喂进来（--gene_list）。")
+  note(tk_t("⚠ 基因集偏大："),
+       paste(sprintf(tk_t("%s(%d 个)"), big, vapply(sets[big], length, 1L)), collapse = "、"))
+  note(tk_t("  ORA 的假设是「一撮基因里某条通路被过度代表」。几千个基因做 ORA 往往只是把"))
+  note(tk_t("  全基因组背景重抄一遍，结果几乎什么都显著、也就没有信息量。建议加上"))
+  note(tk_t("    --ora_logfc=1          （补一个 |logFC| 阈值，与 filtered_DEGs 那套口径一致）"))
+  note(tk_t("    --ora_p_type=P.Value   （或换一个更宽的 p 口径）"))
+  note(tk_t("  或者干脆把已经筛好的 DEG 表 / 基因列表喂进来（--gene_list）。"))
   note("")
 }
 
@@ -393,15 +404,15 @@ to_entrez <- function(genes, tag) {
   }
   if (id_type == "SYMBOL" && !requireNamespace("org.Hs.eg.db", quietly = TRUE) &&
       !requireNamespace(sp$orgdb, quietly = TRUE)) {
-    stop("需要物种注释包做 ID 转换。", call. = FALSE)
+    stop(tk_t("需要物种注释包做 ID 转换。"), call. = FALSE)
   }
   res <- suppressWarnings(suppressMessages(
     try(clusterProfiler::bitr(genes, fromType = id_type, toType = "ENTREZID",
                               OrgDb = orgdb, drop = TRUE), silent = TRUE)
   ))
   if (inherits(res, "try-error") || is.null(res) || !nrow(res)) {
-    stop("ID 转换失败：", tag, " 的 ", length(genes), " 个 ", id_type,
-         " 一个都没转成 ENTREZID。\n请检查 --id_type 与 --species 是否配对。", call. = FALSE)
+    stop(tk_t("ID 转换失败："), tag, tk_t(" 的 "), length(genes), tk_t(" 个 "), id_type,
+         tk_t(" 一个都没转成 ENTREZID。\n请检查 --id_type 与 --species 是否配对。"), call. = FALSE)
   }
   res <- res[!duplicated(res[[id_type]]), , drop = FALSE]
   list(entrez = unique(res$ENTREZID), map = res,
@@ -445,10 +456,10 @@ run_enricher <- function(genes_use, t2g, uni = NULL) {
 t2g <- NULL
 if (length(gmt_tokens) || length(gmt_files)) {
   note("")
-  note("[MSigDB 集合]")
+  note(tk_t("[MSigDB 集合]"))
   t2g <- resolve_gmt(gmt_tokens, gmt_dirs, gmt_files)
   if (!is.null(t2g)) {
-    note(sprintf("  合计 %d 个基因集 / %d 个唯一基因",
+    note(sprintf(tk_t("  合计 %d 个基因集 / %d 个唯一基因"),
                  length(unique(t2g$term)), length(unique(t2g$gene))))
   }
 }
@@ -466,17 +477,17 @@ ensure_kegg_gmt <- function() {
 all_res <- list()
 summary_rows <- list()
 universe_raw <- universe
-universe_entrez <- if (is.null(universe_raw)) NULL else to_entrez(universe_raw, "ORA 背景")$entrez
+universe_entrez <- if (is.null(universe_raw)) NULL else to_entrez(universe_raw, tk_t("ORA 背景"))$entrez
 
 for (nm in names(sets)) {
   genes <- sets[[nm]]
   note("")
   note(strrep("-", 72))
-  note("基因集：", nm, "  （", length(genes), " 个 ", id_type, "）")
+  note(tk_t("基因集："), nm, "  （", length(genes), tk_t(" 个 "), id_type, "）")
   note(strrep("-", 72))
 
   conv <- to_entrez(genes, nm)
-  note(sprintf("ID 转换：%s -> ENTREZID  %d / %d 成功（丢失 %d，%.1f%%）",
+  note(sprintf(tk_t("ID 转换：%s -> ENTREZID  %d / %d 成功（丢失 %d，%.1f%%）"),
                id_type, conv$n_out, conv$n_in, conv$n_in - conv$n_out,
                100 * (conv$n_in - conv$n_out) / conv$n_in))
   entrez <- conv$entrez
@@ -512,7 +523,7 @@ for (nm in names(sets)) {
     }
   }
   n_go <- if (is.null(df_go)) 0L else sum(df_go$sig)
-  note(sprintf("GO(%s)   ：被检验条目 %5d，其中显著 %4d 条",
+  note(sprintf(tk_t("GO(%s)   ：被检验条目 %5d，其中显著 %4d 条"),
                ont, if (is.null(df_go)) 0L else nrow(df_go), n_go))
   if (!is.null(df_go)) {
     write_csv_out(df_go, file.path(outdir, sprintf("%s_GO_%s.csv", prefix, nm)))
@@ -531,7 +542,7 @@ for (nm in names(sets)) {
       ek <- run_kegg_online(entrez)
       if (inherits(ek, "try-error") || is.null(ek) || !nrow(as.data.frame(ek))) {
         if (kegg_mode == "online") {
-          note("⚠ KEGG 在线富集失败：", if (inherits(ek, "try-error")) attr(ek, "condition")$message else "无结果")
+          note(tk_t("⚠ KEGG 在线富集失败："), if (inherits(ek, "try-error")) attr(ek, "condition")$message else tk_t("无结果"))
         }
         ek <- NULL
       }
@@ -557,21 +568,21 @@ for (nm in names(sets)) {
             d$collection <- "KEGG"
             df_kegg <- d
             kegg_src <- "gmt(MSigDB KEGG_LEGACY)"
-            note("⚠ 在线 KEGG 不可用，已回退到本地 MSigDB 的 KEGG 子集。")
-            note("  注意：MSigDB 的 KEGG 子集是 KEGG_LEGACY（186 条），",
-                 "**不含 KEGG_PI3K_AKT_SIGNALING_PATHWAY、KEGG_TNF_SIGNALING_PATHWAY**；",
-                 "通路 ID 也不是 hsaXXXXX 形式。")
+            note(tk_t("⚠ 在线 KEGG 不可用，已回退到本地 MSigDB 的 KEGG 子集。"))
+            note(tk_t("  注意：MSigDB 的 KEGG 子集是 KEGG_LEGACY（186 条），"),
+                 tk_t("**不含 KEGG_PI3K_AKT_SIGNALING_PATHWAY、KEGG_TNF_SIGNALING_PATHWAY**；"),
+                 tk_t("通路 ID 也不是 hsaXXXXX 形式。"))
           }
         }
       } else {
-        note("⚠ KEGG 在线失败且本地没有可用的 KEGG GMT，本次跳过 KEGG。",
-             "（可用 --gmt_dir 指向含 c2.all.v*.Hs.symbols.gmt 的目录）")
+        note(tk_t("⚠ KEGG 在线失败且本地没有可用的 KEGG GMT，本次跳过 KEGG。"),
+             tk_t("（可用 --gmt_dir 指向含 c2.all.v*.Hs.symbols.gmt 的目录）"))
       }
     }
   }
   if (!is.null(df_kegg)) {
     n_k <- sum(df_kegg$sig)
-    note(sprintf("KEGG[%s]：被检验条目 %5d，其中显著 %4d 条",
+    note(sprintf(tk_t("KEGG[%s]：被检验条目 %5d，其中显著 %4d 条"),
                  kegg_src, nrow(df_kegg), n_k))
     write_csv_out(df_kegg, file.path(outdir, sprintf("%s_KEGG_%s.csv", prefix, nm)))
     if (export_sig) {
@@ -580,7 +591,7 @@ for (nm in names(sets)) {
     }
   } else {
     n_k <- 0L
-    note("KEGG         ：跳过（--kegg=none 或不可用）")
+    note(tk_t("KEGG         ：跳过（--kegg=none 或不可用）"))
   }
 
   ## --- 自定义 GMT ---
@@ -589,7 +600,7 @@ for (nm in names(sets)) {
     kind <- gmt_id_kind(t2g, genes_symbol, entrez)
     g_u <- if (kind == "symbol") genes_symbol else entrez
     g_u <- intersect(g_u, unique(t2g$gene))
-    note(sprintf("GMT：输入基因按 %s 解释，其中 %d / %d 出现在集合里",
+    note(sprintf(tk_t("GMT：输入基因按 %s 解释，其中 %d / %d 出现在集合里"),
                  kind, length(g_u), length(genes_symbol)))
     if (length(g_u)) {
       g_uni <- if (is.null(universe_raw)) NULL else if (gmt_id_kind(t2g, genes_symbol, entrez) == "symbol")
@@ -601,7 +612,7 @@ for (nm in names(sets)) {
         d$collection <- coll_map$collection[match(d$ID, coll_map$term)]
         d$ONTOLOGY <- d$collection
         df_gmt <- d
-        note(sprintf("MSigDB       ：被检验条目 %5d，其中显著 %4d 条", nrow(d), sum(d$sig)))
+        note(sprintf(tk_t("MSigDB       ：被检验条目 %5d，其中显著 %4d 条"), nrow(d), sum(d$sig)))
         write_csv_out(df_gmt, file.path(outdir, sprintf("%s_GMT_%s.csv", prefix, nm)))
         if (export_sig) {
           write_csv_out(df_gmt[df_gmt$sig, , drop = FALSE],
@@ -630,7 +641,7 @@ for (nm in names(sets)) {
 sm <- do.call(rbind, summary_rows)
 note("")
 note(strrep("=", 72))
-note("汇总（显著口径：pvalue<=", sig_p, " & p.adjust<=", sig_padj, " & qvalue<=", sig_q, "）")
+note(tk_t("汇总（显著口径：pvalue<="), sig_p, " & p.adjust<=", sig_padj, " & qvalue<=", sig_q, "）")
 note(strrep("=", 72))
 print(sm, row.names = FALSE)
 write_csv_out(sm, file.path(outdir, paste0(prefix, "_ORA_summary.csv")))
@@ -639,12 +650,13 @@ writeLines(capture.output(print(sm, row.names = FALSE)),
 
 if (save_rdata) {
   saveRDS(all_res, file.path(outdir, paste0(prefix, "_ORA_results.rds")))
-  note("已保存：", file.path(outdir, paste0(prefix, "_ORA_results.rds")))
+  note(tk_t("已保存："), file.path(outdir, paste0(prefix, "_ORA_results.rds")))
 }
 
 note("")
-note("产出目录：", normalizePath(outdir, mustWork = FALSE))
-note("下一步出美化图：")
-note(sprintf("  bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s",
+note(tk_t("产出目录："), normalizePath(outdir, mustWork = FALSE))
+note(tk_t("下一步出美化图："))
+note(sprintf(tk_t("  bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s"),
              outdir, prefix, names(sets)[1]))
-note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+note(tk_t("耗时："), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
+

@@ -5,6 +5,14 @@ description: GEO 转录组分析入口：按 GSE 编号引导下载表达和临�
 
 # Bulk RNA 转录组分析套件（总控）
 
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+## 语言选择
+
+根据用户明确选择或对话语言阅读对应语言文档并回复：中文使用 `SKILL.md`，英文使用 `SKILL.en.md`；子技能及参考文档也提供同目录 `.en.md` 版本。切换语言后继续使用同一套脚本。
+运行提示设置 `TRANSCRIPTOME_KIT_LANG=zh|en`，单次命令可用 `--lang=zh|en` 覆盖；R 命令使用等号形式。
+保留样本名、临床原始值、基因 ID、文件字段和命令参数。图中文字保留 ASCII 以兼容现有 PDF 字体。详见 [语言设置](docs/LANGUAGE.md)。
+
 本目录是技能套件的**总控入口 + 流水线编排说明**。每个子技能的完整用法见
 `skills/<名称>/SKILL.md`；本文件只回答三个问题：**整体流程怎么走、每步用谁、
 步骤之间怎么交接**。
@@ -69,7 +77,7 @@ GSE 编号或本地表达矩阵 + 临床／样本信息
 - `geo-data-guide` 和 MSigDB 检索只需要 Python 标准库，可独立运行。**开始 R 分析前跑 `python <套件根>/check_env.py`**：自动检测 R；**没装 R 时打印
   官方/清华镜像下载地址并询问是否自动下载（默认否，必须用户确认）**；装好后加
   `--check-packages` 可补查 R 包依赖并给出安装命令。
-- **R ≥ 4.2**：geo / enrichment / survival / string / venn 五个子技能；包装器
+- **R ≥ 4.2**：芯片 / bulk RNA-seq / enrichment / survival / string / venn / WGCNA 七个子技能；包装器
   `run_*.sh` 会自动探测 Rscript（环境变量 `RSCRIPT` > PATH > Windows 常见位置）。
 - **Python ≥ 3.8（纯标准库）**：GEO 数据引导、样本信息整理和 MSigDB 查询。
 - **DESeq2（Bioconductor）**：仅运行 `bulk-rnaseq-analysis` 时需要。

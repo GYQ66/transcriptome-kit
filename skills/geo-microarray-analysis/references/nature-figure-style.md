@@ -1,3 +1,5 @@
+[简体中文](nature-figure-style.md) | [English](nature-figure-style.en.md)
+
 # Nature 期刊风格绘图（火山图 / 热图）
 
 `02_deg_plots.R` 内置了 `--fig_style=nature`，把火山图与热图切换为

@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## 01_venn.R —— 韦恩图（2~5 个集合），美化版式与 venn.R 一致
 ##
@@ -19,7 +30,7 @@
 
 suppressPackageStartupMessages({
   if (!requireNamespace("VennDiagram", quietly = TRUE)) {
-    stop("没装 VennDiagram 包。请先 install.packages('VennDiagram')", call. = FALSE)
+    stop(tk_t("没装 VennDiagram 包。请先 install.packages('VennDiagram')"), call. = FALSE)
   }
   library(VennDiagram)
   library(grid)
@@ -37,13 +48,13 @@ suppressPackageStartupMessages({
             file.path(getwd(), "lib_venn_common.R"))
   cand <- cand[nzchar(cand)]
   hit <- cand[file.exists(cand)]
-  if (!length(hit)) stop("找不到 lib_venn_common.R，试过：\n  ", paste(unique(cand), collapse = "\n  "),
+  if (!length(hit)) stop(tk_t("找不到 lib_venn_common.R，试过：\n  "), paste(unique(cand), collapse = "\n  "),
                          call. = FALSE)
   normalizePath(hit[1], mustWork = FALSE)
 })
 source(.libpath)
 
-USAGE <- '
+USAGE <- tk_t('
 01_venn.R —— 韦恩图（2~5 个集合）
 
 == 输入（二选一，或混用）==
@@ -108,7 +119,7 @@ USAGE <- '
 == 其它 ==
   --log=<文件>              同时把日志写进文件
   --help                    显示本说明
-'
+')
 
 ## ---- 参数 ------------------------------------------------------------------
 opt <- parse_args()
@@ -156,23 +167,23 @@ if (length(set_args)) {
   need_names <- unname(need_names[nzchar(need_names)])
   if (length(need_names)) {
     step("")
-    step("================ ★ 有集合还没命名（退出码 4，不是报错）================")
-    step("组名不从文件名自动识别 —— 请让用户逐个【手动输入】每个集合的显示名称：")
+    step(tk_t("================ ★ 有集合还没命名（退出码 4，不是报错）================"))
+    step(tk_t("组名不从文件名自动识别 —— 请让用户逐个【手动输入】每个集合的显示名称："))
     for (i in seq_along(need_names)) {
-      step(sprintf("  第 %d 个集合 <- %s", i, need_names[i]))
+      step(sprintf(tk_t("  第 %d 个集合 <- %s"), i, need_names[i]))
     }
-    step("拿到名字后拼成 --set=<名称>=<文件>（名称里写 \\n 可折行）再跑。")
+    step(tk_t("拿到名字后拼成 --set=<名称>=<文件>（名称里写 \\n 可折行）再跑。"))
     step("========================================================================")
     quit(save = "no", status = 4L)
   }
   for (p in parsed_sets) {
     nm <- gsub("\\\\n", "\n", p$nm)   # 允许用 \n 手动换行
     fp <- p$fp
-    if (!nzchar(trimws(fp))) stop("--set 缺少文件路径：", p$raw, call. = FALSE)
+    if (!nzchar(trimws(fp))) stop(tk_t("--set 缺少文件路径："), p$raw, call. = FALSE)
     nm <- trimws(nm)
-    if (!nzchar(nm)) stop("--set 的标签是空的：", p$raw, call. = FALSE)
-    if (nm %in% names(sets)) stop("集合标签重复：", nm, call. = FALSE)
-    step("--- 集合 ", length(sets) + 1, "：", gsub("\n", " / ", nm), " <- ", fp)
+    if (!nzchar(nm)) stop(tk_t("--set 的标签是空的："), p$raw, call. = FALSE)
+    if (nm %in% names(sets)) stop(tk_t("集合标签重复："), nm, call. = FALSE)
+    step(tk_t("--- 集合 "), length(sets) + 1, "：", gsub("\n", " / ", nm), " <- ", fp)
     sets[[nm]] <- read_gene_list(fp, oa(opt, "gene_col", NULL))
     src_names <- c(src_names, fp)
   }
@@ -182,20 +193,20 @@ if (length(set_args)) {
 tabf <- oa(opt, "table", NULL)
 if (!is.null(tabf)) {
   by <- oa(opt, "by", NULL)
-  if (is.null(by)) stop("给了 --table 就必须给 --by（按哪一列分组）", call. = FALSE)
-  if (!file.exists(tabf)) stop("表不存在：", tabf, call. = FALSE)
+  if (is.null(by)) stop(tk_t("给了 --table 就必须给 --by（按哪一列分组）"), call. = FALSE)
+  if (!file.exists(tabf)) stop(tk_t("表不存在："), tabf, call. = FALSE)
   ext <- tolower(sub("^.*\\.", "", basename(tabf)))
   sep <- if (ext == "csv") "," else if (ext %in% c("tsv", "tab")) "\t" else ","
   tab <- utils::read.csv(tabf, sep = sep, header = TRUE, check.names = FALSE,
                          stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
   if (!by %in% names(tab)) {
-    stop("表里没有分组列 ", by, "；可选列：", paste(names(tab), collapse = ", "),
+    stop(tk_t("表里没有分组列 "), by, tk_t("；可选列："), paste(names(tab), collapse = ", "),
          call. = FALSE)
   }
   gcol <- oa(opt, "gene_col", NULL)
   if (is.null(gcol)) gcol <- names(tab)[1]
   if (!gcol %in% names(tab)) {
-    stop("表里没有基因列 ", gcol, "；可选列：", paste(names(tab), collapse = ", "),
+    stop(tk_t("表里没有基因列 "), gcol, tk_t("；可选列："), paste(names(tab), collapse = ", "),
          call. = FALSE)
   }
   lv <- oa_vec(opt, "by_levels", NULL)
@@ -203,49 +214,49 @@ if (!is.null(tabf)) {
   if (is.null(lv)) {
     lv_all <- sort(unique(grp[nzchar(grp)]))
     step("")
-    step("================ ★ 分组还没命名（退出码 4，不是报错）================")
-    step("表 ", basename(tabf), " 的分组列 [", by, "] 取值有：",
+    step(tk_t("================ ★ 分组还没命名（退出码 4，不是报错）================"))
+    step(tk_t("表 "), basename(tabf), tk_t(" 的分组列 ["), by, tk_t("] 取值有："),
          paste(lv_all, collapse = " / "))
-    step("组名不从表里自动识别 —— 请让用户手动输入：要用哪几个取值、按什么顺序")
-    step("（顺序 = 图上从第 1 个圈到第 n 个圈），用 --by_levels=值1,值2 再跑。")
+    step(tk_t("组名不从表里自动识别 —— 请让用户手动输入：要用哪几个取值、按什么顺序"))
+    step(tk_t("（顺序 = 图上从第 1 个圈到第 n 个圈），用 --by_levels=值1,值2 再跑。"))
     step("======================================================================")
     quit(save = "no", status = 4L)
   } else {
     miss <- setdiff(lv, unique(grp))
-    if (length(miss)) warn("--by_levels 里的这些取值在表中不存在：", paste(miss, collapse = " / "))
+    if (length(miss)) warn(tk_t("--by_levels 里的这些取值在表中不存在："), paste(miss, collapse = " / "))
   }
   for (v in lv) {
     nm <- v
-    if (nm %in% names(sets)) stop("集合标签重复：", nm, call. = FALSE)
+    if (nm %in% names(sets)) stop(tk_t("集合标签重复："), nm, call. = FALSE)
     g <- as.character(tab[[gcol]][grp == v])
-    step("--- 集合 ", length(sets) + 1, "：", nm, " <- ", basename(tabf), "[", gcol, "]，",
-         sum(grp == v), " 行")
+    step(tk_t("--- 集合 "), length(sets) + 1, "：", nm, " <- ", basename(tabf), "[", gcol, "]，",
+         sum(grp == v), tk_t(" 行"))
     sets[[nm]] <- g
     src_names <- c(src_names, sprintf("%s[%s] (%s=%s)", basename(tabf), gcol, by, v))
   }
 }
 
 n <- length(sets)
-if (n < 2) stop("至少要 2 个集合（现在 ", n, " 个）。一个集合画饼图，不是 Venn 图。", call. = FALSE)
+if (n < 2) stop(tk_t("至少要 2 个集合（现在 "), n, tk_t(" 个）。一个集合画饼图，不是 Venn 图。"), call. = FALSE)
 if (n > 5) {
-  stop("VennDiagram 最多支持 5 个集合（现在 ", n,
-       " 个）。6 组以上请改用 UpSet 图（UpSetR 包），Venn 图在这个数量上已经不可读。",
+  stop(tk_t("VennDiagram 最多支持 5 个集合（现在 "), n,
+       tk_t(" 个）。6 组以上请改用 UpSet 图（UpSetR 包），Venn 图在这个数量上已经不可读。"),
        call. = FALSE)
 }
 sets <- clean_sets(sets, force_unique = force_unique)
 
 ## ---- 2) 各区交集（先算清楚，画的和报的是同一份数）-------------------------
 reg <- region_table(sets)
-step("=== 各区大小（画在圈里的数就是这些）===")
+step(tk_t("=== 各区大小（画在圈里的数就是这些）==="))
 for (i in seq_len(nrow(reg))) {
   step(sprintf("  %-28s %6d", gsub("\n", "/", reg$region[i]), reg$n[i]))
 }
-step("  合计唯一基因 ", length(unique(unlist(sets, use.names = FALSE))))
-step("  集合大小：", paste(sprintf("%s=%d", gsub("\n", "/", names(sets)),
+step(tk_t("  合计唯一基因 "), length(unique(unlist(sets, use.names = FALSE))))
+step(tk_t("  集合大小："), paste(sprintf("%s=%d", gsub("\n", "/", names(sets)),
                                   vapply(sets, length, 0L)), collapse = "  "))
-step("  交叉核对：各区之和 = ", sum(reg$n), "，合计唯一基因 = ",
+step(tk_t("  交叉核对：各区之和 = "), sum(reg$n), tk_t("，合计唯一基因 = "),
      length(unique(unlist(sets, use.names = FALSE))),
-     if (sum(reg$n) == length(unique(unlist(sets, use.names = FALSE)))) "  ✓" else "  ⚠ 对不上！")
+     if (sum(reg$n) == length(unique(unlist(sets, use.names = FALSE)))) "  ✓" else tk_t("  ⚠ 对不上！"))
 
 ## ---- 3) 标签 ---------------------------------------------------------------
 lab_count <- oa(opt, "label_count", "below")
@@ -259,7 +270,7 @@ if (lab_count != "none") {
     if (lab_count == "below") paste0(nm, "\n(", k, ")") else paste0(nm, " (", k, ")")
   }, character(1))
 }
-step("=== 圈外标签 ===")
+step(tk_t("=== 圈外标签 ==="))
 for (l in labels) step("  ", gsub("\n", " / ", l))
 
 ## ---- 4) 版式参数 -----------------------------------------------------------
@@ -268,16 +279,16 @@ fill <- oa_vec(opt, "fill", NULL)
 if (is.null(fill)) {
   pal <- oa(opt, "pal", "1")
   if (!pal %in% names(VENN_PALS)) {
-    stop("没有 ", pal, " 号调色板。可用：\n  ", pal_names(), call. = FALSE)
+    stop(tk_t("没有 "), pal, tk_t(" 号调色板。可用：\n  "), pal_names(), call. = FALSE)
   }
   fill <- VENN_PALS[[pal]]
-  step("配色：调色板 ", pal, " = ", paste(fill, collapse = ", "))
+  step(tk_t("配色：调色板 "), pal, " = ", paste(fill, collapse = ", "))
 } else {
-  step("配色：--fill 手填 = ", paste(fill, collapse = ", "))
+  step(tk_t("配色：--fill 手填 = "), paste(fill, collapse = ", "))
 }
 if (length(fill) < n) {
-  stop("颜色只有 ", length(fill), " 个，需要 ", n, " 个（--fill 或 --pal 都要给够）。",
-       "可选调色板：\n  ", pal_names(), call. = FALSE)
+  stop(tk_t("颜色只有 "), length(fill), tk_t(" 个，需要 "), n, tk_t(" 个（--fill 或 --pal 都要给够）。"),
+       tk_t("可选调色板：\n  "), pal_names(), call. = FALSE)
 }
 fill <- fill[seq_len(n)]
 
@@ -285,22 +296,22 @@ fill <- fill[seq_len(n)]
 cat_col <- oa(opt, "cat_col", "auto")
 if (identical(cat_col, "auto")) {
   cat_col <- fill
-  step("标签颜色：cat.col = fill（参考代码第二次调用里这两者顺序不一致，这里已对齐）")
+  step(tk_t("标签颜色：cat.col = fill（参考代码第二次调用里这两者顺序不一致，这里已对齐）"))
 } else {
   cc <- oa_vec(opt, "cat_col", NULL)
-  if (length(cc) != n) stop("--cat_col 要给 ", n, " 个颜色，现在 ", length(cc), " 个", call. = FALSE)
+  if (length(cc) != n) stop(tk_t("--cat_col 要给 "), n, tk_t(" 个颜色，现在 "), length(cc), tk_t(" 个"), call. = FALSE)
   cat_col <- cc
 }
 
 alpha <- oa_numvec(opt, "alpha", 0.5)
 if (length(alpha) == 1) alpha <- rep(alpha, n)
-if (length(alpha) != n) stop("--alpha 要给 1 个或 ", n, " 个值", call. = FALSE)
+if (length(alpha) != n) stop(tk_t("--alpha 要给 1 个或 "), n, tk_t(" 个值"), call. = FALSE)
 
 col <- oa_vec(opt, "col", "black"); if (length(col) == 1) col <- rep(col, n)
 lwd <- oa_numvec(opt, "lwd", 1.3); if (length(lwd) == 1) lwd <- rep(lwd, n)
 lty <- oa_numvec(opt, "lty", 1);   if (length(lty) == 1) lty <- rep(lty, n)
 if (length(col) != n || length(lwd) != n || length(lty) != n) {
-  stop("--col/--lwd/--lty 要给 1 个或 ", n, " 个值", call. = FALSE)
+  stop(tk_t("--col/--lwd/--lty 要给 1 个或 "), n, tk_t(" 个值"), call. = FALSE)
 }
 
 cex      <- oa_num(opt, "cex", 1.5)        # 参考代码：圈内 1.5
@@ -316,12 +327,12 @@ autofit  <- oa_lgl(opt, "autofit", TRUE)
 ## 的参数了（被 ... 吞掉，完全不生效）。本技能自己用视口把它实现出来，
 ## 含义是「每边留白占画布的比例」——这正好对应参考代码当年想干的事。
 margin <- oa_num(opt, "margin", 0.12)
-if (margin < 0 || margin > 0.45) stop("--margin 要落在 0~0.45（每边留白占画布的比例）", call. = FALSE)
+if (margin < 0 || margin > 0.45) stop(tk_t("--margin 要落在 0~0.45（每边留白占画布的比例）"), call. = FALSE)
 if (margin >= 0.22) {
-  warn("--margin=", margin, " 是「每边留白占画布的比例」，图形只会占画布的 ",
-       round((1 - 2 * margin) * 100), "%。参考代码的 margin=0.25 在 VennDiagram 1.8.2 里",
-       "已经失效（不再是 draw.*.venn 的参数），本技能用视口把它实现出来了，所以这个值",
-       "现在会真的生效。只是想让圈外标签不被裁的话，交给 --autofit 自动算更省事。")
+  warn("--margin=", margin, tk_t(" 是「每边留白占画布的比例」，图形只会占画布的 "),
+       round((1 - 2 * margin) * 100), tk_t("%。参考代码的 margin=0.25 在 VennDiagram 1.8.2 里"),
+       tk_t("已经失效（不再是 draw.*.venn 的参数），本技能用视口把它实现出来了，所以这个值"),
+       tk_t("现在会真的生效。只是想让圈外标签不被裁的话，交给 --autofit 自动算更省事。"))
 }
 
 print_mode <- oa_vec(opt, "print_mode", "raw")
@@ -338,22 +349,22 @@ PKG_CAT_POS <- list("2" = c(-90, 90),            # 参考代码用的就是这�
 cat_pos <- oa_numvec(opt, "cat_pos", NULL)
 if (is.null(cat_pos)) {
   cat_pos <- PKG_CAT_POS[[as.character(n)]]
-  step("标签角度：auto -> ", paste(cat_pos, collapse = ", "),
-       if (n == 2) "（参考代码的 -90,90：标签在圈的正左/正右）" else "")
+  step(tk_t("标签角度：auto -> "), paste(cat_pos, collapse = ", "),
+       if (n == 2) tk_t("（参考代码的 -90,90：标签在圈的正左/正右）") else "")
 } else if (length(cat_pos) != n) {
-  stop("--cat_pos 要给 ", n, " 个角度，现在 ", length(cat_pos), " 个", call. = FALSE)
+  stop(tk_t("--cat_pos 要给 "), n, tk_t(" 个角度，现在 "), length(cat_pos), tk_t(" 个"), call. = FALSE)
 }
 
 cat_dist <- oa_numvec(opt, "cat_dist", NULL)
 if (is.null(cat_dist)) {
   cat_dist <- if (n <= 3) rep(0.15, n) else NULL   # 参考代码 0.15；n>=4 交给包默认
-  if (!is.null(cat_dist)) step("标签距离：auto -> ", paste(cat_dist, collapse = ", "), "（参考代码值）")
+  if (!is.null(cat_dist)) step(tk_t("标签距离：auto -> "), paste(cat_dist, collapse = ", "), tk_t("（参考代码值）"))
 } else if (length(cat_dist) != n) {
-  stop("--cat_dist 要给 ", n, " 个值，现在 ", length(cat_dist), " 个", call. = FALSE)
+  stop(tk_t("--cat_dist 要给 "), n, tk_t(" 个值，现在 "), length(cat_dist), tk_t(" 个"), call. = FALSE)
 }
 
-if (n >= 4 && euler_d) warn("euler.d 对 ", n, " 组无效（包里 draw.quad/quintuple 没这个参数），已忽略")
-if (n >= 4 && scaled)  warn("scaled 对 ", n, " 组无效，已忽略")
+if (n >= 4 && euler_d) warn(tk_t("euler.d 对 "), n, tk_t(" 组无效（包里 draw.quad/quintuple 没这个参数），已忽略"))
+if (n >= 4 && scaled)  warn(tk_t("scaled 对 "), n, tk_t(" 组无效，已忽略"))
 
 ## ---- 4b) ★★ 出图前的硬闸：逐个确认每组的显示名称 ★★ -------------------
 ## 用户要求：画之前必须让用户看过"每一组在图上叫什么"并确认。
@@ -380,17 +391,17 @@ lab_df <- data.frame(
 )
 
 step("")
-step("==================== ★ 出图前请确认每组的显示名称 ★ ====================")
-step("下面每一行 = 图上那一组圈外标签长什么样（\\n 表示换行）：")
+step(tk_t("==================== ★ 出图前请确认每组的显示名称 ★ ===================="))
+step(tk_t("下面每一行 = 图上那一组圈外标签长什么样（\\n 表示换行）："))
 for (i in seq_len(nrow(lab_df))) {
-  step(sprintf("  %d) %-34s | %5d 个 | %s | 来自 %s",
+  step(sprintf(tk_t("  %d) %-34s | %5d 个 | %s | 来自 %s"),
                lab_df$序号[i], gsub("\n", "\\\\n", lab_df$`图片中显示的名称`[i]),
                lab_df$集合大小[i], lab_df$颜色[i], lab_df$`名称来源`[i]))
 }
-step("  （标签在图上会渲染成 ", paste(lab_lines, collapse = " / "), " 行；",
-     "颜色与集合顺序一一对应）")
+step(tk_t("  （标签在图上会渲染成 "), paste(lab_lines, collapse = " / "), tk_t(" 行；"),
+     tk_t("颜色与集合顺序一一对应）"))
 step("------------------------------------------------------------------------")
-step("这份清单已存到：", lab_file)
+step(tk_t("这份清单已存到："), lab_file)
 
 ## 读回上一次存盘的名称（第 2 列），用来判断"名字有没有变过"
 read_prev_labels <- function(f) {
@@ -411,7 +422,7 @@ same_lab <- !is.null(prev_lab) && length(prev_lab) == length(lab_names) &&
   all(prev_lab == lab_names)
 
 ## 存盘（制表符分隔纯文本，第 2 列是名称本身，脚本自己也要读回来比对）
-lab_out <- c(paste("#", "序号", "图片中显示的名称", "行数", "集合大小", "颜色", "名称来源",
+lab_out <- c(paste("#", tk_t("序号"), tk_t("图片中显示的名称"), tk_t("行数"), tk_t("集合大小"), tk_t("颜色"), tk_t("名称来源"),
                    sep = "\t"),
              sprintf("%d\t%s\t%d\t%d\t%s\t%s",
                      lab_df$序号, lab_df$`图片中显示的名称`, lab_df$行数,
@@ -423,29 +434,29 @@ close(con)
 conf_flag <- oa_lgl(opt, "labels_confirmed", FALSE)
 if (!conf_flag || !same_lab) {
   if (!conf_flag) {
-    step("★ 【停】还没画图 —— 先把上面这份组名清单拿给用户，逐个确认。")
+    step(tk_t("★ 【停】还没画图 —— 先把上面这份组名清单拿给用户，逐个确认。"))
   } else if (is.null(prev_lab)) {
-    step("★ 【停】虽然带了 --labels_confirmed=TRUE，但还没有任何一版清单记录（第一次跑）",
-         "——先让用户看这份清单。")
+    step(tk_t("★ 【停】虽然带了 --labels_confirmed=TRUE，但还没有任何一版清单记录（第一次跑）"),
+         tk_t("——先让用户看这份清单。"))
   } else {
-    step("★ 【停】本次组名和上一版清单**对不上**（说明名字改过、用户还没看过这一版）",
-         "——要重新确认。")
+    step(tk_t("★ 【停】本次组名和上一版清单**对不上**（说明名字改过、用户还没看过这一版）"),
+         tk_t("——要重新确认。"))
     m <- max(length(prev_lab), length(lab_names))
     for (i in seq_len(m)) {
-      a <- if (i <= length(prev_lab)) prev_lab[i] else "<无>"
-      b <- if (i <= length(lab_names)) lab_names[i] else "<无>"
+      a <- if (i <= length(prev_lab)) prev_lab[i] else tk_t("<无>")
+      b <- if (i <= length(lab_names)) lab_names[i] else tk_t("<无>")
       if (!identical(unname(a), unname(b))) {
-        step("    第 ", i, " 组：上次 [", a, "] -> 本次 [", b, "]")
+        step(tk_t("    第 "), i, tk_t(" 组：上次 ["), a, tk_t("] -> 本次 ["), b, "]")
       }
     }
   }
-  step("★ 确认无误后：同一条命令加 --labels_confirmed=TRUE 再跑一次即可出图。")
-  step("★ 要改名：把对应 --set= 的标签换掉，然后再走一遍确认（脚本会重新停下来）。")
-  step("★ 退出码 3 = 等待确认，不是报错。")
+  step(tk_t("★ 确认无误后：同一条命令加 --labels_confirmed=TRUE 再跑一次即可出图。"))
+  step(tk_t("★ 要改名：把对应 --set= 的标签换掉，然后再走一遍确认（脚本会重新停下来）。"))
+  step(tk_t("★ 退出码 3 = 等待确认，不是报错。"))
   step("========================================================================")
   quit(save = "no", status = 3L)
 }
-step("名称已确认（与 ", basename(lab_file), " 一致），继续出图。")
+step(tk_t("名称已确认（与 "), basename(lab_file), tk_t(" 一致），继续出图。"))
 step("")
 
 ## ---- 5) 画 ----------------------------------------------------------------
@@ -465,19 +476,19 @@ extra <- list(fill = fill, alpha = alpha, col = col, lwd = lwd, lty = lty,
 ## 传进去会报 `Unexpected parameter length for "cat.dist"`。
 extra <- extra[!vapply(extra, is.null, TRUE)]
 dropped <- setdiff(names(extra), allowed)
-if (length(dropped)) step("（", n, " 组图的 ", draw_fun, " 不接受这些参数，已丢弃：",
+if (length(dropped)) step("（", n, tk_t(" 组图的 "), draw_fun, tk_t(" 不接受这些参数，已丢弃："),
                           paste(dropped, collapse = ", "), "）")
 extra <- extra[names(extra) %in% allowed]
 
-step("=== 出图 ===")
-step("画布 ", width, "x", height, " 英寸，", paste(formats, collapse = "/"),
+step(tk_t("=== 出图 ==="))
+step(tk_t("画布 "), width, "x", height, tk_t(" 英寸，"), paste(formats, collapse = "/"),
      "，dpi=", dpi, "，bg=", bg, "，margin=", margin)
 if (n <= 3 && abs(width - height) > 1e-6) {
-  warn("2~3 组图在 VennDiagram 里是按画布比例画的：画布不是正方形时圈会被拉成椭圆",
-       "（实测 5x5 时长短轴比 1.000，5x10 时会变 2 倍）。要正圆就令 --width = --height。")
+  warn(tk_t("2~3 组图在 VennDiagram 里是按画布比例画的：画布不是正方形时圈会被拉成椭圆"),
+       tk_t("（实测 5x5 时长短轴比 1.000，5x10 时会变 2 倍）。要正圆就令 --width = --height。"))
 }
 if (n >= 4) {
-  step("说明：4~5 组图的椭圆形状是 VennDiagram 的固有版式（跟画布比例无关），不是被拉伸。")
+  step(tk_t("说明：4~5 组图的椭圆形状是 VennDiagram 的固有版式（跟画布比例无关），不是被拉伸。"))
 }
 
 ## venn.diagram() 里 disable.logging=TRUE 的真实行为是「日志改打到控制台」，
@@ -498,11 +509,11 @@ grob <- do.call(venn.diagram, c(
 
 ## ---- 6) 写设备 -------------------------------------------------------------
 if (!dir.exists(outdir)) dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
-if (!dir.exists(outdir)) stop("建不了产物目录：", outdir, call. = FALSE)
+if (!dir.exists(outdir)) stop(tk_t("建不了产物目录："), outdir, call. = FALSE)
 
 cairo <- isTRUE(capabilities("cairo"))
 if (bg == "transparent" && !cairo) {
-  warn("本机没有 cairo 设备，png/tiff 不支持透明背景，已改用白色")
+  warn(tk_t("本机没有 cairo 设备，png/tiff 不支持透明背景，已改用白色"))
   bg_use <- "white"
 } else {
   bg_use <- bg
@@ -626,39 +637,39 @@ const_max_margin <- 0.36
 if (autofit) {
   for (k in 1:4) {
     req <- fit_margin(grob, width, height)
-    if (is.na(req)) { warn("算不出圈外标签需要的留白，跳过自动适配"); break }
+    if (is.na(req)) { warn(tk_t("算不出圈外标签需要的留白，跳过自动适配")); break }
     if (req <= margin + 0.002) break
     if (req <= const_max_margin) {
-      step(sprintf("圈外标签需要 %.3f 的留白（当前 %.3f），自动加大", req, margin))
+      step(sprintf(tk_t("圈外标签需要 %.3f 的留白（当前 %.3f），自动加大"), req, margin))
       margin <- req
       break
     }
     width <- width * 1.25; height <- height * 1.25
-    step(sprintf("画布不够大（需要 %.3f 的留白 > 上限 %.2f），画布放大到 %.2f x %.2f 英寸重试",
+    step(sprintf(tk_t("画布不够大（需要 %.3f 的留白 > 上限 %.2f），画布放大到 %.2f x %.2f 英寸重试"),
                  req, const_max_margin, width, height))
   }
   req2 <- fit_margin(grob, width, height)
   if (!is.na(req2) && req2 > margin + 0.002) {
-    warn(sprintf("圈外标签需要 %.3f 的留白，超过上限 %.2f —— 图形会明显偏小。",
+    warn(sprintf(tk_t("圈外标签需要 %.3f 的留白，超过上限 %.2f —— 图形会明显偏小。"),
                  req2, const_max_margin),
-         "建议：缩短标签、在标签里用 \\n 折行、调小 --cat_cex，或用 --cat_pos 换标签位置。")
+         tk_t("建议：缩短标签、在标签里用 \\n 折行、调小 --cat_cex，或用 --cat_pos 换标签位置。"))
   }
 } else {
-  step("（--autofit=FALSE：不检查裁切，完全按你给的 --width/--height/--margin 出图）")
+  step(tk_t("（--autofit=FALSE：不检查裁切，完全按你给的 --width/--height/--margin 出图）"))
 }
 
 ## 出图前最后核一遍：低分辨率渲一张，看最外圈有没有内容顶到画布边
 bb <- content_bbox(width, height, margin)
 if (is.null(bb)) {
-  step("（量不出内容范围，跳过裁切自检）")
+  step(tk_t("（量不出内容范围，跳过裁切自检）"))
 } else {
   ov <- max(0.004 - bb[["x0"]], bb[["x1"]] - 0.996,
             0.004 - bb[["y0"]], bb[["y1"]] - 0.996)
   if (ov > 0) {
-    warn(sprintf("内容仍然顶到画布边缘（越界 %.3f）。请加大 --width/--height，或调小 --cat_cex，",
-                 ov), "或在标签里用 \\n 折行。")
+    warn(sprintf(tk_t("内容仍然顶到画布边缘（越界 %.3f）。请加大 --width/--height，或调小 --cat_cex，"),
+                 ov), tk_t("或在标签里用 \\n 折行。"))
   } else {
-    step(sprintf("裁切自检通过：画布 %.2f x %.2f 英寸，留白 %.3f，内容占画布 %.0f%% x %.0f%%",
+    step(sprintf(tk_t("裁切自检通过：画布 %.2f x %.2f 英寸，留白 %.3f，内容占画布 %.0f%% x %.0f%%"),
                  width, height, margin, (bb[["x1"]] - bb[["x0"]]) * 100,
                  (bb[["y1"]] - bb[["y0"]]) * 100))
   }
@@ -686,7 +697,7 @@ for (fmt in formats) {
   }, error = function(e) {
     ok <<- FALSE
     try(grDevices::dev.off(), silent = TRUE)
-    warn("写 ", fmt, " 失败：", conditionMessage(e))
+    warn(tk_t("写 "), fmt, tk_t(" 失败："), conditionMessage(e))
   })
   if (ok) {
     sz <- file.info(f)$size
@@ -694,13 +705,14 @@ for (fmt in formats) {
     written <- c(written, f)
   }
 }
-if (!length(written)) stop("一个格式都没写出来，图没生成。", call. = FALSE)
+if (!length(written)) stop(tk_t("一个格式都没写出来，图没生成。"), call. = FALSE)
 
 ## ---- 7) 可选：导出各区基因清单 --------------------------------------------
 if (exports) {
   rf <- file.path(outdir, paste0(prefix, "_regions.csv"))
   write_csv_bom(reg[, c("region", "n", "genes")], rf)
-  step("  -> ", rf, "  (各区基因清单，分号分隔)")
+  step("  -> ", rf, tk_t("  (各区基因清单，分号分隔)"))
 }
 
-step("=== 完成：", length(written), " 个文件 ===")
+step(tk_t("=== 完成："), length(written), tk_t(" 个文件 ==="))
+

@@ -1,10 +1,15 @@
 ---
 name: msigdb-pathway-gene-lookup
-description: 在本地 MSigDB GMT 文件（Hallmark / KEGG / REACTOME / WikiPathways / GO / 免疫与细胞类型签名等十大集合）中做「通路 → 全部基因」正向检索和「基因 → 参与通路」反向检索，并在检索前先按用户的组织/样本与实验类型推荐该用哪几个集合（H + C1…C9）再由用户拍板。当用户问「某个信号通路包含哪些基因」「XXX 通路里的基因列表」「这个基因参与了哪些通路」「我这个实验该查哪个数据库/哪方面的通路」「把这几条通路导出成 gmt / csv 给 GSEA 用」时使用。关键词：信号通路、通路基因、基因集、GMT、MSigDB、GSEA、Hallmark、KEGG、REACTOME、免疫签名、细胞类型签名、集合选择、该用哪个数据库。
+description: 在本地 MSigDB GMT 文件（Hallmark / KEGG / REACTOME / WikiPathways / GO / 免疫与细胞类型签名等十大集合）中做「通路 → 全部基因」正向检索和「基因 → 参与通路」反向检索，并在检索前先按用户的组织/样本与实验类型推荐该用哪几个集合（H + C1…C9）再由用户拍板。当用户问「某个信号通路包含哪些基因」「XXX 通路里的基因列表」「这个基因参与了哪些通路」「我这个实验该查哪个数据库/哪方面的通路」「把这几条通路导出成 gmt / csv 给 GSEA 用」时使用。关键词：信号通路、通路基因、基因集、GMT、MSigDB、GSEA、Hallmark、KEGG、REACTOME、免疫签名、细胞类型签名、集合选择、该用哪个数据库。 Search bundled MSigDB pathways and genes offline and recommend collections.
 metadata:
   short-description: 本地 MSigDB 十大集合的通路↔基因双向检索 + 集合选择向导
   agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # MSigDB 通路 ↔ 基因 双向快速检索
 

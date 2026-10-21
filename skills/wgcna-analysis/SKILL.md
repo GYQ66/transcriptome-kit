@@ -1,7 +1,12 @@
 ---
 name: wgcna-analysis
-description: 对标准化芯片或 bulk RNA-seq VST 表达矩阵运行 WGCNA，关联明确的分组或临床性状，输出模块、候选 hub 基因及 PDF 图。多队列合并时先完成样本核对与批次矫正。
+description: 对标准化芯片或 bulk RNA-seq VST 表达矩阵运行 WGCNA，关联明确的分组或临床性状，输出模块、候选 hub 基因及 PDF 图。多队列合并时先完成样本核对与批次矫正。 Build WGCNA modules and test associations with groups and clinical traits.
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # WGCNA 模块与临床关联
 

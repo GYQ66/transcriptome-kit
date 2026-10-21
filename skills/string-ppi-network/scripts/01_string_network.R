@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # 01_string_network.R —— STRING 蛋白互作（PPI）网络：查询 -> 建图 -> 可视化
 #
@@ -26,7 +37,7 @@ if (!file.exists(lib)) {
   alt <- file.path(dirname(normalizePath(sub("^--file=", "",
         grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)[1]))),
         "lib_string_common.R")
-  if (file.exists(alt)) lib <- alt else stop("找不到 lib_string_common.R: ", lib)
+  if (file.exists(alt)) lib <- alt else stop(tk_t("找不到 lib_string_common.R: "), lib)
 }
 source(lib)
 
@@ -73,7 +84,7 @@ DEFAULTS <- list(
   positions = ""                        # 手动布局坐标 csv（编辑器导出的文件），给了就走 manual 布局
 )
 
-USAGE <- "
+USAGE <- tk_t("
 01_string_network.R —— STRING 蛋白互作网络（查询 / 建图 / 可视化）
 
 【输入基因】三选一
@@ -158,9 +169,9 @@ USAGE <- "
 
   # 3) 交互式摆位：默认每次都出编辑器；拖完节点导出坐标，--positions 重跑即按摆位出图
   Rscript 01_string_network.R --table=deg.csv --prefix=deg --outdir=./string_out
-"
+")
 
-args <- commandArgs(trailingOnly = TRUE)
+args <- tk_args()
 p <- parse_args(args, DEFAULTS)
 if (isTRUE(p$help_flag) || length(args) == 0) {
   cat(USAGE); quit(save = "no", status = 0)
@@ -172,8 +183,8 @@ init_log(p$log_file)
 # 拼错的参数名不要静默吞掉（--score_threhold=400 这种最坑）
 unknown <- setdiff(names(p), c(names(DEFAULTS), "help_flag"))
 if (length(unknown)) {
-  msg("[warn] 无法识别的参数（已忽略）：", paste0("--", unknown, collapse = ", "))
-  msg("       用 --help 看全部可用参数。")
+  msg(tk_t("[warn] 无法识别的参数（已忽略）："), paste0("--", unknown, collapse = ", "))
+  msg(tk_t("       用 --help 看全部可用参数。"))
 }
 
 # 布局编辑器（交互模式用）
@@ -186,13 +197,13 @@ fmts <- normalize_formats(p$format)
 # 0. 基本检查
 # ===========================================================================
 rule("=")
-msg("STRING PPI 网络  |  01_string_network.R v", SCRIPT_VERSION)
+msg(tk_t("STRING PPI 网络  |  01_string_network.R v"), SCRIPT_VERSION)
 rule("=")
 
-if (!requireNamespace("igraph", quietly = TRUE)) stop("缺少 igraph，请先 install.packages('igraph')")
-if (!requireNamespace("ggraph", quietly = TRUE)) stop("缺少 ggraph，请先 install.packages('ggraph')")
+if (!requireNamespace("igraph", quietly = TRUE)) stop(tk_t("缺少 igraph，请先 install.packages('igraph')"))
+if (!requireNamespace("ggraph", quietly = TRUE)) stop(tk_t("缺少 ggraph，请先 install.packages('ggraph')"))
 if (as_bool(p$repel) && !requireNamespace("ggrepel", quietly = TRUE))
-  msg("[warn] 未装 ggrepel，标签防重叠可能失效；install.packages('ggrepel')")
+  msg(tk_t("[warn] 未装 ggrepel，标签防重叠可能失效；install.packages('ggrepel')"))
 
 suppressPackageStartupMessages({
   library(igraph); library(ggraph); library(ggplot2)
@@ -202,7 +213,7 @@ SPECIES_MAP <- c(human = 9606, mouse = 10090, rat = 10116, zebrafish = 7955,
                  fly = 7227, worm = 6239, yeast = 559292)
 sp_raw <- trimws(p$species)
 species <- if (grepl("^[0-9]+$", sp_raw)) as.integer(sp_raw) else as.integer(SPECIES_MAP[tolower(sp_raw)])
-if (is.na(species)) stop("无法识别 --species=", sp_raw, "（用数字 taxid，或 human/mouse/rat/...）")
+if (is.na(species)) stop(tk_t("无法识别 --species="), sp_raw, tk_t("（用数字 taxid，或 human/mouse/rat/...）"))
 
 version <- trimws(p$version)
 score_threshold <- max(0, min(1000, as_int(p$score_threshold, 400)))
@@ -216,11 +227,11 @@ prefix <- if (nzchar(p$prefix)) p$prefix else "ppi"
 cache_dir <- if (nzchar(p$cache_dir)) p$cache_dir else file.path(outdir, "_cache")
 dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
 
-msg("物种 taxid        : ", species)
-msg("STRING 版本       : ", version)
-msg("置信度阈值        : ", score_threshold, " (0-1000)")
-msg("网络类型          : ", network_type)
-msg("输出目录          : ", normalizePath(outdir, mustWork = FALSE))
+msg(tk_t("物种 taxid        : "), species)
+msg(tk_t("STRING 版本       : "), version)
+msg(tk_t("置信度阈值        : "), score_threshold, " (0-1000)")
+msg(tk_t("网络类型          : "), network_type)
+msg(tk_t("输出目录          : "), normalizePath(outdir, mustWork = FALSE))
 
 # ===========================================================================
 # 1. 读基因表
@@ -228,14 +239,14 @@ msg("输出目录          : ", normalizePath(outdir, mustWork = FALSE))
 gt <- build_gene_table(p)
 gt$gene <- trimws(gt$gene)
 gt <- gt[!duplicated(gt$gene), , drop = FALSE]
-msg("输入基因数        : ", nrow(gt))
+msg(tk_t("输入基因数        : "), nrow(gt))
 
 alias_mode <- tolower(trimws(p$alias_fix))
 if (identical(alias_mode, "all")) {
   a <- apply_alias(gt$gene, mode = "all")
   gt$gene <- a$genes
   if (length(a$changed)) {
-    msg("[alias] --alias_fix=all，无条件替换 ", length(a$changed), " 个：")
+    msg(tk_t("[alias] --alias_fix=all，无条件替换 "), length(a$changed), tk_t(" 个："))
     for (s in a$changed) msg("        ", s)
   }
 }
@@ -263,7 +274,7 @@ fetch_url <- function(url, dest, timeout, retries) {
     }
     Sys.sleep(1.5 * i)
   }
-  msg("[error] 下载失败: ", url, "\n        ", last_err)
+  msg(tk_t("[error] 下载失败: "), url, "\n        ", last_err)
   FALSE
 }
 
@@ -275,9 +286,9 @@ read_tsv_strict <- function(path)
 # ---- 引擎 A：STRINGdb（Bioconductor，与参考代码一致）----------------------
 make_engine_stringdb <- function() {
   if (!requireNamespace("STRINGdb", quietly = TRUE)) {
-    msg("[engine] STRINGdb 未安装，跳过"); return(NULL)
+    msg(tk_t("[engine] STRINGdb 未安装，跳过")); return(NULL)
   }
-  msg("[engine] 尝试 STRINGdb ...（首次会下载 aliases/links 数据，几十 MB，慢）")
+  msg(tk_t("[engine] 尝试 STRINGdb ...（首次会下载 aliases/links 数据，几十 MB，慢）"))
 
   # --- 缓存完整性预检 -----------------------------------------------------
   # STRINGdb 的 downloadAbsentFile() 只判断 `file.size > 0`：下载中断留下的残缺
@@ -299,14 +310,14 @@ make_engine_stringdb <- function() {
     if (!file.exists(f)) next
     exp <- head_len(sb_url(kind)); act <- file.size(f)
     if (!is.na(exp) && act != exp)
-      bad <- c(bad, sprintf("  %s  本地 %d 字节 / 应为 %.0f 字节", basename(f), act, exp))
+      bad <- c(bad, sprintf(tk_t("  %s  本地 %d 字节 / 应为 %.0f 字节"), basename(f), act, exp))
   }
   if (length(bad)) {
     rule("!")
-    msg("[error] STRINGdb 数据缓存残缺，拒绝启用该引擎（残缺文件会让映射静默变成垃圾）：")
+    msg(tk_t("[error] STRINGdb 数据缓存残缺，拒绝启用该引擎（残缺文件会让映射静默变成垃圾）："))
     for (b in bad) msg(b)
-    msg("  对策：删掉上面这些文件后重跑；或直接用 --engine=api（同一个 STRING ",
-        version, " 库，结果同源）。")
+    msg(tk_t("  对策：删掉上面这些文件后重跑；或直接用 --engine=api（同一个 STRING "),
+        version, tk_t(" 库，结果同源）。"))
     rule("!")
     return(NULL)
   }
@@ -324,14 +335,14 @@ make_engine_stringdb <- function() {
         STRINGdb$new(version = version, species = species,
                      score_threshold = score_threshold, input_directory = cache_dir)))
     }, error = function(e) {
-      msg("[warn] STRINGdb$new() 第 ", attempt, "/3 次失败：", conditionMessage(e)); NULL
+      msg(tk_t("[warn] STRINGdb$new() 第 "), attempt, tk_t("/3 次失败："), conditionMessage(e)); NULL
     })
     if (!is.null(sdb)) break
     Sys.sleep(2 * attempt)
   }
   if (is.null(sdb)) {
-    msg("[hint] STRINGdb$new() 需要访问 string-db.org 做版本校验，本机该域名常不可达；",
-        "改用 --engine=api（同一个 STRING ", version, " 库，结果同源）。")
+    msg(tk_t("[hint] STRINGdb$new() 需要访问 string-db.org 做版本校验，本机该域名常不可达；"),
+        tk_t("改用 --engine=api（同一个 STRING "), version, tk_t(" 库，结果同源）。"))
     return(NULL)
   }
   if (is.null(sdb)) return(NULL)
@@ -341,7 +352,7 @@ make_engine_stringdb <- function() {
       if (!length(genes)) return(empty_map())
       df <- data.frame(gene_symbol = as.character(genes), stringsAsFactors = FALSE)
       m <- tryCatch(sdb$map(df, "gene_symbol", removeUnmappedRows = TRUE),
-                    error = function(e) { msg("[warn] map() 失败：", conditionMessage(e)); NULL })
+                    error = function(e) { msg(tk_t("[warn] map() 失败："), conditionMessage(e)); NULL })
       if (is.null(m) || nrow(m) == 0) return(empty_map())
       m <- m[!is.na(m$STRING_id) & nzchar(as.character(m$STRING_id)), , drop = FALSE]
       if (!nrow(m)) return(empty_map())
@@ -351,7 +362,7 @@ make_engine_stringdb <- function() {
     edges = function(ids) {
       if (length(ids) < 2) return(NULL)
       tryCatch(sdb$get_interactions(ids),
-               error = function(e) { msg("[warn] get_interactions() 失败：", conditionMessage(e)); NULL })
+               error = function(e) { msg(tk_t("[warn] get_interactions() 失败："), conditionMessage(e)); NULL })
     }
   )
 }
@@ -423,16 +434,16 @@ make_engine_api <- function() {
 make_engine_local <- function() {
   info <- p$info_file; links <- p$links_file
   if (!nzchar(info) || !nzchar(links))
-    stop("--engine=local 必须同时给 --info_file（protein.info.*.txt.gz）和 ",
+    stop(tk_t("--engine=local 必须同时给 --info_file（protein.info.*.txt.gz）和 "),
          "--links_file（protein.links.*.txt.gz）")
-  msg("[engine] 本地文件: ", info, " | ", links)
+  msg(tk_t("[engine] 本地文件: "), info, " | ", links)
   pi <- utils::read.delim(gzfile(info), header = TRUE, sep = "\t", quote = "",
                           comment.char = "", stringsAsFactors = FALSE, check.names = FALSE)
   nm <- tolower(names(pi))
   idc <- names(pi)[match("protein_external_id", nm)]
   pnc <- names(pi)[match("preferred_name", nm)]
   if (is.na(idc) || is.na(pnc))
-    stop("info 文件需要 protein_external_id / preferred_name 两列，现有: ", paste(names(pi), collapse = ", "))
+    stop(tk_t("info 文件需要 protein_external_id / preferred_name 两列，现有: "), paste(names(pi), collapse = ", "))
   pi$.up <- toupper(as.character(pi[[pnc]]))
   idx <- split(seq_len(nrow(pi)), pi$.up)
   lk <- NULL
@@ -459,7 +470,7 @@ make_engine_local <- function() {
         cc2 <- intersect(c("protein2", "protein_external_id_b"), lcn)[1]
         ccs <- intersect(c("combined_score", "score"), lcn)[1]
         if (is.na(cc1) || is.na(cc2) || is.na(ccs))
-          stop("links 文件列不匹配，现有: ", paste(lcn, collapse = ", "))
+          stop(tk_t("links 文件列不匹配，现有: "), paste(lcn, collapse = ", "))
         names(lk)[names(lk) == cc1] <- "protein1"
         names(lk)[names(lk) == cc2] <- "protein2"
         names(lk)[names(lk) == ccs] <- "combined_score"
@@ -476,7 +487,7 @@ engine <- tolower(trimws(p$engine))
 eng <- NULL
 if (identical(engine, "stringdb")) {
   eng <- make_engine_stringdb()
-  if (is.null(eng)) stop("--engine=stringdb 但 STRINGdb 不可用/初始化失败")
+  if (is.null(eng)) stop(tk_t("--engine=stringdb 但 STRINGdb 不可用/初始化失败"))
 } else if (identical(engine, "api")) {
   eng <- make_engine_api()
 } else if (identical(engine, "local")) {
@@ -487,12 +498,12 @@ if (identical(engine, "stringdb")) {
   if (have_cache) {
     eng <- make_engine_stringdb()
   } else {
-    msg("[engine] auto：cache_dir 里没有 STRINGdb 数据缓存，直接用 REST API",
-        "（同一个 STRING ", version, " 数据库，结果同源）")
+    msg(tk_t("[engine] auto：cache_dir 里没有 STRINGdb 数据缓存，直接用 REST API"),
+        tk_t("（同一个 STRING "), version, tk_t(" 数据库，结果同源）"))
   }
   if (is.null(eng)) eng <- make_engine_api()
 }
-msg("实际使用的引擎    : ", eng$name)
+msg(tk_t("实际使用的引擎    : "), eng$name)
 
 # ===========================================================================
 # 3. 映射 + 别名兜底（auto 模式只救「映射不上」的基因）
@@ -522,28 +533,28 @@ map_with_alias <- function(genes, mode) {
 mr <- map_with_alias(gt$gene, alias_mode)
 mapped <- mr$mapped
 if (length(mr$subs)) {
-  msg("[alias] 以下基因原名映射失败，已用别名重试：")
+  msg(tk_t("[alias] 以下基因原名映射失败，已用别名重试："))
   for (s in mr$subs) msg("        ", s)
 }
 unmapped <- setdiff(gt$gene, mapped$gene_symbol)
-msg("映射成功          : ", nrow(mapped), " / ", nrow(gt))
+msg(tk_t("映射成功          : "), nrow(mapped), " / ", nrow(gt))
 # STRINGdb 引擎的数据文件下载不全时会「装作能映射」（返回 1/13 这种），必须报出来
 if (identical(eng$name, "stringdb") && nrow(mapped) < 0.5 * nrow(gt)) {
   rule("!")
-  msg("[warn] STRINGdb 引擎映射率异常偏低（", nrow(mapped), "/", nrow(gt),
-      "），通常是 aliases/links 数据文件没下全。")
-  msg("       对策：清掉 ", cache_dir, " 里残缺的 .txt.gz 重跑，或直接用 --engine=api。")
+  msg(tk_t("[warn] STRINGdb 引擎映射率异常偏低（"), nrow(mapped), "/", nrow(gt),
+      tk_t("），通常是 aliases/links 数据文件没下全。"))
+  msg(tk_t("       对策：清掉 "), cache_dir, tk_t(" 里残缺的 .txt.gz 重跑，或直接用 --engine=api。"))
   rule("!")
 }
 if (length(unmapped)) {
   msg("")
   rule("!")
-  msg("[warn] 以下 ", length(unmapped), " 个基因在 STRING ", version, " 中映射不上（不会出现在图里）：")
+  msg(tk_t("[warn] 以下 "), length(unmapped), tk_t(" 个基因在 STRING "), version, tk_t(" 中映射不上（不会出现在图里）："))
   for (g in unmapped) msg("        - ", g)
   rule("!")
   msg("")
 }
-if (nrow(mapped) == 0) stop("没有任何基因映射成功，无法建网络。检查 --species 与基因名。")
+if (nrow(mapped) == 0) stop(tk_t("没有任何基因映射成功，无法建网络。检查 --species 与基因名。"))
 
 unmapped_df <- data.frame(gene = unmapped,
                           suggestion = ifelse(unmapped %in% names(ALIAS_TABLE),
@@ -562,7 +573,7 @@ edges <- normalize_edges(raw_edges)
 if (nrow(edges)) {
   mx <- max(edges$combined_score, na.rm = TRUE)
   if (is.finite(mx) && mx <= 1.0001) {
-    msg("[score] 引擎返回 0-1 标度，已 x1000 归一到 STRING 0-1000 口径")
+    msg(tk_t("[score] 引擎返回 0-1 标度，已 x1000 归一到 STRING 0-1000 口径"))
     edges$combined_score <- round(edges$combined_score * 1000, 0)
   }
 }
@@ -577,9 +588,9 @@ if (!is.null(raw_edges) && nrow(raw_edges) &&
 if (add_nodes == 0) {
   edges <- edges[edges$from %in% mapped$STRING_id & edges$to %in% mapped$STRING_id, , drop = FALSE]
 }
-msg("原始边数          : ", nrow(edges))
+msg(tk_t("原始边数          : "), nrow(edges))
 edges <- edges[edges$combined_score >= score_threshold, , drop = FALSE]
-msg("过阈值边数        : ", nrow(edges), " (combined_score >= ", score_threshold, ")")
+msg(tk_t("过阈值边数        : "), nrow(edges), " (combined_score >= ", score_threshold, ")")
 
 id2symbol <- c(setNames(mapped$gene_symbol, mapped$STRING_id), extra_nm)
 sym_of <- function(ids) {
@@ -597,7 +608,7 @@ if (as_bool(p$keep_isolated, TRUE)) {
   miss <- setdiff(mapped$STRING_id, igraph::V(g)$name)
   if (length(miss)) {
     g <- igraph::add_vertices(g, nv = length(miss), attr = list(name = miss))
-    msg("补回孤立节点      : ", length(miss), " 个（这些基因在当前阈值下没有任何互作）")
+    msg(tk_t("补回孤立节点      : "), length(miss), tk_t(" 个（这些基因在当前阈值下没有任何互作）"))
   }
 }
 V(g)$symbol <- sym_of(V(g)$name)
@@ -612,40 +623,40 @@ if (igraph::ecount(g) > 0) {
 logFC_named <- stats::setNames(gt$logFC, gt$gene)
 V(g)$logFC <- unname(logFC_named[V(g)$symbol])
 has_fc <- any(!is.na(V(g)$logFC))
-msg("节点数 / 边数     : ", igraph::vcount(g), " / ", igraph::ecount(g))
+msg(tk_t("节点数 / 边数     : "), igraph::vcount(g), " / ", igraph::ecount(g))
 
 # --- 剪枝 ------------------------------------------------------------------
 prune_mode <- tolower(trimws(p$prune))
 if (add_nodes > 0 && !given_prune) {
   prune_mode <- "none"
-  msg("[note] --add_nodes>0 且未显式给 --prune，自动改为 prune=none（保留 STRING 补充的邻居）")
+  msg(tk_t("[note] --add_nodes>0 且未显式给 --prune，自动改为 prune=none（保留 STRING 补充的邻居）"))
 }
 g2 <- g
 if (has_fc && identical(prune_mode, "logfc")) {
   keep <- which(!is.na(V(g)$logFC))
   if (length(keep) < igraph::vcount(g)) {
-    msg("剪枝              : 去掉 ", igraph::vcount(g) - length(keep),
-        " 个无 logFC 的节点（--prune=logfc，等同参考代码）")
+    msg(tk_t("剪枝              : 去掉 "), igraph::vcount(g) - length(keep),
+        tk_t(" 个无 logFC 的节点（--prune=logfc，等同参考代码）"))
     g2 <- igraph::induced_subgraph(g, vids = keep)
   }
 } else if (all(is.na(gt$logFC))) {
-  msg("剪枝              : 跳过（输入没有 logFC，--prune 自动视为 none）")
+  msg(tk_t("剪枝              : 跳过（输入没有 logFC，--prune 自动视为 none）"))
 }
-msg("最终节点数 / 边数 : ", igraph::vcount(g2), " / ", igraph::ecount(g2))
+msg(tk_t("最终节点数 / 边数 : "), igraph::vcount(g2), " / ", igraph::ecount(g2))
 if (igraph::vcount(g2) == 0) {
-  stop("最终图一个节点都没有，无法出图。原因通常是：\n",
-       "  - 阈值太高（当前 --score_threshold=", score_threshold, "），一条边都没有；且\n",
-       "  - --keep_isolated=0，把没有边的节点也一起去掉了。\n",
-       "  对策：下调 --score_threshold（试 200），或设 --keep_isolated=1（默认）。")
+  stop(tk_t("最终图一个节点都没有，无法出图。原因通常是：\n"),
+       tk_t("  - 阈值太高（当前 --score_threshold="), score_threshold, tk_t("），一条边都没有；且\n"),
+       tk_t("  - --keep_isolated=0，把没有边的节点也一起去掉了。\n"),
+       tk_t("  对策：下调 --score_threshold（试 200），或设 --keep_isolated=1（默认）。"))
 }
 
 comp <- igraph::components(g2)
 deg <- igraph::degree(g2)
-msg("连通分量          : ", comp$no, "（最大分量 ", max(comp$csize), " 个节点）")
-if (comp$no > 1) msg("[warn] 网络不连通，有 ", sum(deg == 0),
-                     " 个孤立节点；可下调 --score_threshold 或增大 --add_nodes")
+msg(tk_t("连通分量          : "), comp$no, tk_t("（最大分量 "), max(comp$csize), tk_t(" 个节点）"))
+if (comp$no > 1) msg(tk_t("[warn] 网络不连通，有 "), sum(deg == 0),
+                     tk_t(" 个孤立节点；可下调 --score_threshold 或增大 --add_nodes"))
 if (igraph::ecount(g2) > 0)
-  msg("边权范围          : ", round(min(E(g2)$combined_score), 0), " ~ ",
+  msg(tk_t("边权范围          : "), round(min(E(g2)$combined_score), 0), " ~ ",
       round(max(E(g2)$combined_score), 0))
 
 # ===========================================================================
@@ -654,7 +665,7 @@ if (igraph::ecount(g2) > 0)
 set.seed(as_int(p$seed, 42))
 layout <- tolower(trimws(p$layout))
 if (identical(layout, "stress") && !requireNamespace("graphlayouts", quietly = TRUE)) {
-  msg("[warn] 缺 graphlayouts，stress 布局不可用，改用 fr")
+  msg(tk_t("[warn] 缺 graphlayouts，stress 布局不可用，改用 fr"))
   layout <- "fr"
 }
 interactive_mode <- as_bool(p$interactive, FALSE)
@@ -667,7 +678,7 @@ x <- lyt$x; y <- lyt$y
 # --- 手动布局：--positions（布局编辑器导出的坐标 csv）-----------------------
 manual <- FALSE
 if (nzchar(pos_file)) {
-  if (!file.exists(pos_file)) stop("找不到 --positions 文件: ", pos_file)
+  if (!file.exists(pos_file)) stop(tk_t("找不到 --positions 文件: "), pos_file)
   pf <- utils::read.csv(pos_file, stringsAsFactors = FALSE, check.names = FALSE)
   nm_pf <- tolower(names(pf))
   col_idx <- function(cands) {
@@ -678,7 +689,7 @@ if (nzchar(pos_file)) {
   isym <- col_idx(c("symbol", "gene", "name"))
   iid <- col_idx(c("string_id", "id"))
   if (is.na(ix) || is.na(iy))
-    stop("--positions 文件缺 x / y 列。需要的列: symbol 或 STRING_id + x + y，现有: ",
+    stop(tk_t("--positions 文件缺 x / y 列。需要的列: symbol 或 STRING_id + x + y，现有: "),
          paste(names(pf), collapse = ", "))
   pf$x <- suppressWarnings(as.numeric(as.character(pf[[ix]])))
   pf$y <- suppressWarnings(as.numeric(as.character(pf[[iy]])))
@@ -693,17 +704,17 @@ if (nzchar(pos_file)) {
   }
   got <- sum(!is.na(hit))
   if (got == 0)
-    stop("--positions 一个节点都没匹配上（检查 symbol / STRING_id 列的值是否与本网络一致）")
+    stop(tk_t("--positions 一个节点都没匹配上（检查 symbol / STRING_id 列的值是否与本网络一致）"))
   if (got < igraph::vcount(g2))
-    msg("[warn] --positions 只覆盖 ", got, "/", igraph::vcount(g2),
-        " 个节点，其余保留自动布局坐标")
+    msg(tk_t("[warn] --positions 只覆盖 "), got, "/", igraph::vcount(g2),
+        tk_t(" 个节点，其余保留自动布局坐标"))
   x[!is.na(hit)] <- pf$x[hit[!is.na(hit)]]
   y[!is.na(hit)] <- pf$y[hit[!is.na(hit)]]
   manual <- TRUE
-  msg("布局来源          : manual（--positions=", basename(pos_file),
-      "，覆盖 ", got, "/", igraph::vcount(g2), " 个节点）")
+  msg(tk_t("布局来源          : manual（--positions="), basename(pos_file),
+      tk_t("，覆盖 "), got, "/", igraph::vcount(g2), tk_t(" 个节点）"))
 } else {
-  msg("布局来源          : auto（", layout, "，seed=", as_int(p$seed, 42), "）")
+  msg(tk_t("布局来源          : auto（"), layout, "，seed=", as_int(p$seed, 42), "）")
 }
 
 cols <- build_palette(p$palette, p$colors, n = 7)
@@ -717,8 +728,8 @@ lims <- if (!nzchar(p$color_limits) || tolower(trimws(p$color_limits)) %in% c("a
   if (length(v) == 1) c(min(0, v), max(0, v)) else v[1:2]
 }
 lims <- sort(lims)
-msg("配色              : ", p$palette, " (", length(cols), " 段)")
-msg("logFC 颜色区间    : ", round(lims[1], 3), " ~ ", round(lims[2], 3))
+msg(tk_t("配色              : "), p$palette, " (", length(cols), tk_t(" 段)"))
+msg(tk_t("logFC 颜色区间    : "), round(lims[1], 3), " ~ ", round(lims[2], 3))
 
 ewr <- num_vec(p$edge_width_range, c(0.1, 1.2)); if (length(ewr) < 2) ewr <- c(ewr[1], ewr[1])
 lab <- if (nzchar(p$color_label)) p$color_label else expression(log[2] * " fold-change")
@@ -770,13 +781,13 @@ if (interactive_mode) {
   write_layout_editor_html(html_f, prefix = prefix, nodes = nd_df, edges = ed_e,
                            x = x, y = y, cols = cols, lims = lims,
                            meta = meta_txt, has_fc = has_fc)
-  msg("布局编辑器        : ", normalizePath(html_f, mustWork = FALSE))
+  msg(tk_t("布局编辑器        : "), normalizePath(html_f, mustWork = FALSE))
   if (!manual) {
     pos_csv <- file.path(outdir, paste0(prefix, "_positions_auto.csv"))
     write.csv(data.frame(symbol = V(g2)$symbol, STRING_id = V(g2)$name,
                          x = x, y = y, stringsAsFactors = FALSE),
               pos_csv, row.names = FALSE, fileEncoding = "UTF-8")
-    msg("初始坐标快照      : ", normalizePath(pos_csv, mustWork = FALSE))
+    msg(tk_t("初始坐标快照      : "), normalizePath(pos_csv, mustWork = FALSE))
   }
 }
 
@@ -786,9 +797,9 @@ figs <- save_plot_formats(p0, outdir, prefix, "ppi_network", fmts,
                           as_num(p$width, 7), as_num(p$height, 7), as_int(p$dpi, 300))
 if (interactive_mode) {
   msg("")
-  msg("[layout] 要微调布局：浏览器打开 ", prefix, "_layout_editor.html，",
-      "按住节点拖动，点「导出坐标 CSV」，")
-  msg("         然后原命令追加 --positions=<导出的 csv 路径> 重跑，即按你的摆位重新出图。")
+  msg(tk_t("[layout] 要微调布局：浏览器打开 "), prefix, "_layout_editor.html，",
+      tk_t("按住节点拖动，点「导出坐标 CSV」，"))
+  msg(tk_t("         然后原命令追加 --positions=<导出的 csv 路径> 重跑，即按你的摆位重新出图。"))
 }
 
 # ===========================================================================
@@ -821,72 +832,72 @@ write.csv(ed, file.path(outdir, paste0(prefix, "_edges.csv")),
 if (as_bool(p$graphml, FALSE)) {
   gm <- file.path(outdir, paste0(prefix, "_network.graphml"))
   igraph::write_graph(g2, gm, format = "graphml")
-  msg("已导出 graphml    : ", normalizePath(gm))
+  msg(tk_t("已导出 graphml    : "), normalizePath(gm))
 }
 write_run_params(file.path(outdir, paste0(prefix, "_run_params.txt")), p)
 
 hub <- head(nodes_df, 10)
 rep_lines <- c(
-  "STRING PPI 网络构建报告",
+  tk_t("STRING PPI 网络构建报告"),
   strrep("=", 72), "",
-  paste("生成时间        :", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-  paste("脚本版本        :", SCRIPT_VERSION),
-  paste("引擎            :", eng$name),
-  paste("STRING 版本     :", version),
-  paste("物种 taxid      :", species),
-  paste("置信度阈值      :", score_threshold),
-  paste("网络类型        :", network_type),
+  paste(tk_t("生成时间        :"), format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+  paste(tk_t("脚本版本        :"), SCRIPT_VERSION),
+  paste(tk_t("引擎            :"), eng$name),
+  paste(tk_t("STRING 版本     :"), version),
+  paste(tk_t("物种 taxid      :"), species),
+  paste(tk_t("置信度阈值      :"), score_threshold),
+  paste(tk_t("网络类型        :"), network_type),
   paste("add_nodes       :", add_nodes),
-  "", strrep("-", 72), "1. 输入与映射", strrep("-", 72),
-  paste("输入基因数      :", nrow(gt)),
-  paste("别名替换        :", if (length(mr$subs)) paste(mr$subs, collapse = "; ") else "无"),
-  paste("映射成功        :", nrow(mapped)),
-  paste("未映射          :", length(unmapped),
+  "", strrep("-", 72), tk_t("1. 输入与映射"), strrep("-", 72),
+  paste(tk_t("输入基因数      :"), nrow(gt)),
+  paste(tk_t("别名替换        :"), if (length(mr$subs)) paste(mr$subs, collapse = "; ") else tk_t("无")),
+  paste(tk_t("映射成功        :"), nrow(mapped)),
+  paste(tk_t("未映射          :"), length(unmapped),
         if (length(unmapped)) paste0("(", paste(unmapped, collapse = ", "), ")") else ""),
-  "", strrep("-", 72), "2. 网络统计", strrep("-", 72),
-  paste("剪枝方式        :", if (has_fc && identical(prune_mode, "logfc"))
-        "logfc（只保留有 logFC 的节点）" else "none"),
-  paste("最终节点数      :", igraph::vcount(g2)),
-  paste("最终边数        :", igraph::ecount(g2)),
-  paste("连通分量        :", comp$no),
-  paste("孤立节点        :", sum(deg == 0)),
+  "", strrep("-", 72), tk_t("2. 网络统计"), strrep("-", 72),
+  paste(tk_t("剪枝方式        :"), if (has_fc && identical(prune_mode, "logfc"))
+        tk_t("logfc（只保留有 logFC 的节点）") else "none"),
+  paste(tk_t("最终节点数      :"), igraph::vcount(g2)),
+  paste(tk_t("最终边数        :"), igraph::ecount(g2)),
+  paste(tk_t("连通分量        :"), comp$no),
+  paste(tk_t("孤立节点        :"), sum(deg == 0)),
   if (igraph::ecount(g2) > 0)
-    paste("边权范围        :", round(min(E(g2)$combined_score), 0), "~",
-          round(max(E(g2)$combined_score), 0)) else "边权范围        : 无",
-  "", strrep("-", 72), "3. 绘图参数", strrep("-", 72),
-  paste("布局来源        :", if (manual) paste0("manual (--positions=", basename(pos_file),
-        ", seed 仍为 ", as_int(p$seed, 42), ")") else paste0(layout, " (auto, seed=", as_int(p$seed, 42), ")")),
-  paste("配色            :", p$palette, "(", paste(cols, collapse = ","), ")"),
-  paste("logFC 颜色区间  :", paste(round(lims, 3), collapse = " ~ ")),
-  paste("线宽范围        :", paste(ewr, collapse = " ~ ")),
-  paste("节点大小/标签   :", as_num(p$node_size, 6), "/", as_num(p$label_size, 3)),
-  paste("输出图形        :", paste(basename(figs), collapse = " + "),
+    paste(tk_t("边权范围        :"), round(min(E(g2)$combined_score), 0), "~",
+          round(max(E(g2)$combined_score), 0)) else tk_t("边权范围        : 无"),
+  "", strrep("-", 72), tk_t("3. 绘图参数"), strrep("-", 72),
+  paste(tk_t("布局来源        :"), if (manual) paste0("manual (--positions=", basename(pos_file),
+        tk_t(", seed 仍为 "), as_int(p$seed, 42), ")") else paste0(layout, " (auto, seed=", as_int(p$seed, 42), ")")),
+  paste(tk_t("配色            :"), p$palette, "(", paste(cols, collapse = ","), ")"),
+  paste(tk_t("logFC 颜色区间  :"), paste(round(lims, 3), collapse = " ~ ")),
+  paste(tk_t("线宽范围        :"), paste(ewr, collapse = " ~ ")),
+  paste(tk_t("节点大小/标签   :"), as_num(p$node_size, 6), "/", as_num(p$label_size, 3)),
+  paste(tk_t("输出图形        :"), paste(basename(figs), collapse = " + "),
         " (", paste(fmts, collapse = "+"), " ", p$width, "x", p$height, "in)"),
-  "", strrep("-", 72), "4. 度最高的 10 个节点（hub 参考）", strrep("-", 72)
+  "", strrep("-", 72), tk_t("4. 度最高的 10 个节点（hub 参考）"), strrep("-", 72)
 )
 for (i in seq_len(nrow(hub))) {
   rep_lines <- c(rep_lines, sprintf("  %-12s degree=%d  logFC=%s", hub$symbol[i], hub$degree[i],
     ifelse(is.na(hub$logFC[i]), "NA", sprintf("%.3f", hub$logFC[i]))))
 }
-rep_lines <- c(rep_lines, "", strrep("-", 72), "5. 交付前必须核对", strrep("-", 72),
-  "  a. 未映射基因数是否为 0（未映射的基因不会出现在图里，也不会报错）",
-  "  b. 别名替换是否符合预期（--alias_fix=none 可关闭）",
-  "  c. 置信度阈值：默认 400（中高可信）；网络太稀疏时下调到 200 重跑",
-  "  d. 若 --add_nodes>0：STRING 会引入输入基因之外的邻居，节点数会 > 输入基因数",
-  "  e. logFC 颜色区间：auto 时取实际范围；要对齐参考原图请显式 --color_limits=-2,0",
-  "  f. 布局种子固定 42，换种子图形会变但拓扑不变；--positions 手动布局不受种子影响",
-  "     （只对未覆盖的节点用种子兜底）",
-  "  g. 网络不连通是真实拓扑，不是脚本出错",
-  "  h. 布局来源为 manual 时：核对报告里 --positions 的节点覆盖数是否 = 节点总数",
+rep_lines <- c(rep_lines, "", strrep("-", 72), tk_t("5. 交付前必须核对"), strrep("-", 72),
+  tk_t("  a. 未映射基因数是否为 0（未映射的基因不会出现在图里，也不会报错）"),
+  tk_t("  b. 别名替换是否符合预期（--alias_fix=none 可关闭）"),
+  tk_t("  c. 置信度阈值：默认 400（中高可信）；网络太稀疏时下调到 200 重跑"),
+  tk_t("  d. 若 --add_nodes>0：STRING 会引入输入基因之外的邻居，节点数会 > 输入基因数"),
+  tk_t("  e. logFC 颜色区间：auto 时取实际范围；要对齐参考原图请显式 --color_limits=-2,0"),
+  tk_t("  f. 布局种子固定 42，换种子图形会变但拓扑不变；--positions 手动布局不受种子影响"),
+  tk_t("     （只对未覆盖的节点用种子兜底）"),
+  tk_t("  g. 网络不连通是真实拓扑，不是脚本出错"),
+  tk_t("  h. 布局来源为 manual 时：核对报告里 --positions 的节点覆盖数是否 = 节点总数"),
   "")
 writeLines(rep_lines, file.path(outdir, paste0(prefix, "_string_report.txt")))
 
 rule("=")
-msg("完成。产物目录: ", normalizePath(outdir))
+msg(tk_t("完成。产物目录: "), normalizePath(outdir))
 for (f in figs) msg("  ", basename(f))
 if (interactive_mode) {
-  msg("  ", prefix, "_layout_editor.html   （浏览器打开，拖节点摆位；--interactive=0 可关闭）")
-  if (!manual) msg("  ", prefix, "_positions_auto.csv    （初始坐标快照）")
+  msg("  ", prefix, tk_t("_layout_editor.html   （浏览器打开，拖节点摆位；--interactive=0 可关闭）"))
+  if (!manual) msg("  ", prefix, tk_t("_positions_auto.csv    （初始坐标快照）"))
 }
 msg("  ", prefix, "_nodes.csv")
 msg("  ", prefix, "_edges.csv")
@@ -894,3 +905,4 @@ msg("  ", prefix, "_unmapped_genes.csv")
 msg("  ", prefix, "_string_report.txt")
 msg("  ", prefix, "_run_params.txt")
 rule("=")
+

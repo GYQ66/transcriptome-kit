@@ -1,3 +1,14 @@
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # lib_surv_common.R —— survival-km-analysis 公共函数库
 #
@@ -82,13 +93,13 @@ strip_quotes <- function(x) {
 }
 
 read_table_auto <- function(path, row_names = 1, quiet = FALSE) {
-  if (!file.exists(path)) stop("找不到文件: ", path, call. = FALSE)
+  if (!file.exists(path)) stop(tk_t("找不到文件: "), path, call. = FALSE)
   l1 <- readLines(path, n = 1, warn = FALSE)
-  if (length(l1) != 1L) stop("文件为空: ", path, call. = FALSE)
+  if (length(l1) != 1L) stop(tk_t("文件为空: "), path, call. = FALSE)
   n_tab <- lengths(regmatches(l1, gregexpr("\t", l1, fixed = TRUE)))
   n_com <- lengths(regmatches(l1, gregexpr(",", l1, fixed = TRUE)))
   sep <- if (n_tab >= n_com) "\t" else ","
-  if (!quiet) cat(sprintf("[read] %s  分隔符=%s\n", basename(path),
+  if (!quiet) cat(sprintf(tk_t("[read] %s  分隔符=%s\n"), basename(path),
                           ifelse(sep == "\t", "TAB", "COMMA")))
   df <- read.table(path, header = TRUE, sep = sep, check.names = FALSE,
                    row.names = if (is.null(row_names) || row_names == 0) NULL else row_names,
@@ -109,7 +120,7 @@ read_table_auto <- function(path, row_names = 1, quiet = FALSE) {
 #   长度不匹配会报 `invalid 'row.names' length`，整条链断在这里。
 read_clin_auto <- function(path, id_col = NULL, quiet = FALSE) {
   raw <- read_table_auto(path, row_names = 0, quiet = quiet)
-  if (ncol(raw) < 2) stop("临床表至少需要 2 列（样本 ID + 时间/状态）: ", path, call. = FALSE)
+  if (ncol(raw) < 2) stop(tk_t("临床表至少需要 2 列（样本 ID + 时间/状态）: "), path, call. = FALSE)
   cn <- colnames(raw)
   idx <- NA_integer_
   if (!is.null(id_col) && nzchar(id_col)) {
@@ -118,7 +129,7 @@ read_clin_auto <- function(path, id_col = NULL, quiet = FALSE) {
       j <- suppressWarnings(as.integer(id_col))
       if (!is.na(j) && j >= 1 && j <= ncol(raw)) idx <- j
     }
-    if (is.na(idx)) stop("--clin_id_col=", id_col, " 不在临床表列名中。可用: ",
+    if (is.na(idx)) stop("--clin_id_col=", id_col, tk_t(" 不在临床表列名中。可用: "),
                          paste(cn, collapse = ", "), call. = FALSE)
   }
   if (is.na(idx)) {
@@ -130,10 +141,10 @@ read_clin_auto <- function(path, id_col = NULL, quiet = FALSE) {
   }
   ids <- strip_quotes(as.character(raw[[idx]]))
   out <- raw[, setdiff(seq_len(ncol(raw)), idx), drop = FALSE]   # 位置索引，避开空列名
-  if (ncol(out) < 1) stop("临床表除 ID 列外没有其它列: ", path, call. = FALSE)
+  if (ncol(out) < 1) stop(tk_t("临床表除 ID 列外没有其它列: "), path, call. = FALSE)
   rownames(out) <- ids
-  if (!quiet) cat(sprintf("[clin] ID 列 = '%s'，%d 行 × %d 列\n",
-                          ifelse(nzchar(cn[idx]), cn[idx], paste0("第", idx, "列")),
+  if (!quiet) cat(sprintf(tk_t("[clin] ID 列 = '%s'，%d 行 × %d 列\n"),
+                          ifelse(nzchar(cn[idx]), cn[idx], paste0(tk_t("第"), idx, tk_t("列"))),
                           nrow(out), ncol(out)))
   out
 }
@@ -144,7 +155,7 @@ read_clin_auto <- function(path, id_col = NULL, quiet = FALSE) {
 # 策略：逐行按逗号/制表符切栏、去掉成对引号，取**第一个像基因符号的字段**
 # （以字母开头、只含字母数字和 . _ -）。都不像时退回第一个非空字段。
 read_gene_list <- function(path) {
-  if (!file.exists(path)) stop("找不到基因列表文件: ", path, call. = FALSE)
+  if (!file.exists(path)) stop(tk_t("找不到基因列表文件: "), path, call. = FALSE)
   ln <- readLines(path, warn = FALSE)
   ln <- ln[nzchar(trimws(ln))]
   sym_re <- "^[A-Za-z][A-Za-z0-9_.-]*$"
@@ -164,9 +175,9 @@ read_gene_list <- function(path) {
 
 # 取数值列；列名不存在时报出可用列名
 pick_numeric <- function(df, col, what = "列") {
-  if (is.null(col) || !nzchar(col)) stop("缺少参数：", what, call. = FALSE)
+  if (is.null(col) || !nzchar(col)) stop(tk_t("缺少参数："), what, call. = FALSE)
   if (!col %in% colnames(df)) {
-    stop(sprintf("%s '%s' 不在表中。可用列: %s", what, col,
+    stop(sprintf(tk_t("%s '%s' 不在表中。可用列: %s"), what, col,
                  paste(colnames(df), collapse = ", ")), call. = FALSE)
   }
   suppressWarnings(as.numeric(df[[col]]))
@@ -330,20 +341,20 @@ two_tier_km <- function(time, event, value, pct = 0.5, mode = "auto",
   if (verbose) {
     n_unbal <- min(sum(qres$group == "Low"), sum(qres$group == "High"), na.rm = TRUE) <
       0.1 * length(time)
-    cat(sprintf("[step1] 分位值分组 pct=%.4g  阈值=%.6g  Low=%d High=%d | log-rank %s | %s%s\n",
+    cat(sprintf(tk_t("[step1] 分位值分组 pct=%.4g  阈值=%.6g  Low=%d High=%d | log-rank %s | %s%s\n"),
                 pct, qres$cutoff, sum(qres$group == "Low"), sum(qres$group == "High"),
                 fmt_p(st_q$pvalue), fmt_hr(st_q$hr, st_q$hr_low, st_q$hr_hi),
-                if (n_unbal) "   [警告: 分组严重不平衡]" else ""))
+                if (n_unbal) tk_t("   [警告: 分组严重不平衡]") else ""))
   }
 
   base_mode <- if (abs(pct - 0.5) < 1e-9) "median" else "quantile"
   use_cut <- identical(mode, "cutpoint")
   if (identical(mode, "auto") && (is.na(st_q$pvalue) || st_q$pvalue >= p_th)) {
     use_cut <- TRUE
-    if (verbose) cat(sprintf("[step2] 常规分组 p=%s 未低于 %.4g -> 回退到最佳截断值\n",
+    if (verbose) cat(sprintf(tk_t("[step2] 常规分组 p=%s 未低于 %.4g -> 回退到最佳截断值\n"),
                              ifelse(is.na(st_q$pvalue), "NA", format(st_q$pvalue, digits = 4)), p_th))
   } else if (identical(mode, "auto") && verbose) {
-    cat(sprintf("[step2] 常规分组 p=%.4g < %.4g -> 无需回退\n", st_q$pvalue, p_th))
+    cat(sprintf(tk_t("[step2] 常规分组 p=%.4g < %.4g -> 无需回退\n"), st_q$pvalue, p_th))
   }
 
   st_c <- NULL; cp <- NULL; cp_msg <- ""
@@ -353,23 +364,23 @@ two_tier_km <- function(time, event, value, pct = 0.5, mode = "auto",
     if (cp$ok) {
       st_c <- km_stats(time, event, cp$group)
       if (verbose) {
-        cat(sprintf("[step2] 最佳截断值=%.6g (minprop=%.2g)  Low=%d High=%d | log-rank %s | %s\n",
+        cat(sprintf(tk_t("[step2] 最佳截断值=%.6g (minprop=%.2g)  Low=%d High=%d | log-rank %s | %s\n"),
                     cp$cutoff, minprop, cp$n_low, cp$n_high,
                     fmt_p(st_c$pvalue), fmt_hr(st_c$hr, st_c$hr_low, st_c$hr_hi)))
         if (!is.na(cp$maxstat_p_adjusted)) {
-          cat(sprintf("[step2] maxstat 校正 p = %s (%s)%s —— 已扣除择优偏倚，是这组结果里最该报告的 p\n",
+          cat(sprintf(tk_t("[step2] maxstat 校正 p = %s (%s)%s —— 已扣除择优偏倚，是这组结果里最该报告的 p\n"),
                       formatC(cp$maxstat_p_adjusted, format = "e", digits = 2), cp$maxstat_pmethod,
-                      if (isFALSE(cp$maxstat_cutpoint_match)) " [注意: 重跑切点与 surv_cutpoint 不一致]" else ""))
+                      if (isFALSE(cp$maxstat_cutpoint_match)) tk_t(" [注意: 重跑切点与 surv_cutpoint 不一致]") else ""))
         } else {
-          cat("[step2] 未能取得 maxstat 校正 p（maxstat.test 重跑失败或结果越界），报告时请指明阈值是数据驱动的\n")
+          cat(tk_t("[step2] 未能取得 maxstat 校正 p（maxstat.test 重跑失败或结果越界），报告时请指明阈值是数据驱动的\n"))
         }
       }
     } else {
       cp_msg <- cp$msg
       if (verbose) {
-        cat(sprintf("[step2] surv_cutpoint 失败: %s\n", cp$msg))
-        cat("[step2] 常见原因: 变量取值过于集中（例如大部分为 0），minprop 下找不到合法切点。\n")
-        cat("[step2] 可尝试: 调小 --minprop、改 --pct、或先按常规分组出图再人工定阈值。\n")
+        cat(sprintf(tk_t("[step2] surv_cutpoint 失败: %s\n"), cp$msg))
+        cat(tk_t("[step2] 常见原因: 变量取值过于集中（例如大部分为 0），minprop 下找不到合法切点。\n"))
+        cat(tk_t("[step2] 可尝试: 调小 --minprop、改 --pct、或先按常规分组出图再人工定阈值。\n"))
       }
     }
   }
@@ -500,7 +511,7 @@ make_km_plot <- function(fit, d, gene, style = "unified", unit_out = "year",
                          median_line = "hv", legend_pos = NULL,
                          pval_size = 6, risk_height = 0.25) {
   if (!style %in% STYLE_CHOICES)
-    stop("未知的 --style: ", style, "（可选 ", paste(STYLE_CHOICES, collapse = " / "), "）",
+    stop(tk_t("未知的 --style: "), style, tk_t("（可选 "), paste(STYLE_CHOICES, collapse = " / "), "）",
          call. = FALSE)
   if (is.null(break_by)) break_by <- default_break_time(unit_out)
   if (is.null(palette)) palette <- STYLE_PALETTE[[style]]
@@ -580,7 +591,7 @@ save_km <- function(pl, out_pdf = NULL, out_png = NULL, width = 8, height = 6.25
 ascii_guard <- function(x, what = "图内文字") {
   bad <- grepl("[^\x01-\x7F]", x)
   if (any(bad)) {
-    warning(sprintf("%s 含非 ASCII 字符，Windows 下会渲染成乱码: %s", what,
+    warning(sprintf(tk_t("%s 含非 ASCII 字符，Windows 下会渲染成乱码: %s"), what,
                     paste(unique(x[bad]), collapse = ", ")), call. = FALSE)
   }
   invisible(any(bad))
@@ -604,3 +615,4 @@ write_kv <- function(pairs, path, title = NULL) {
   writeLines(lines, path, useBytes = TRUE)
   invisible(path)
 }
+

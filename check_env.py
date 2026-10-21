@@ -28,6 +28,11 @@ import subprocess
 import sys
 import urllib.request
 
+from pathlib import Path as _I18nPath
+import sys as _i18n_sys
+_i18n_sys.path.insert(0, str(_I18nPath(__file__).resolve().parent / "skills"))
+from _i18n import configure, tr
+
 try:  # Windows 控制台/重定向时的编码兜底
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -65,6 +70,9 @@ def toolkit_root() -> str:
 # ---------------------------------------------------------------- R 探测
 
 def detect_r() -> str | None:
+    explicit = os.environ.get("RSCRIPT")
+    if explicit and os.path.isfile(explicit):
+        return explicit
     exe = "Rscript.exe" if os.name == "nt" else "Rscript"
     hit = shutil.which(exe)
     if hit:
@@ -120,14 +128,14 @@ cat('GH_MISS:', if (requireNamespace('gground', quietly = TRUE)) '' else 'ggroun
 
 
 def check_packages(rscript: str) -> bool:
-    print("\n[3/3] 检查 R 包依赖（首次运行会加载命名空间，约 10~60 秒）…")
+    print(tr('\n[3/3] 检查 R 包依赖（首次运行会加载命名空间，约 10~60 秒）…'))
     try:
         out = subprocess.run(
             [rscript, "--vanilla", "-e", CHECK_PKGS_R],
             capture_output=True, text=True, timeout=600,
         )
     except Exception as e:
-        print(f"  ⚠ 无法运行 Rscript 检查包：{e}")
+        print(tr('  ⚠ 无法运行 Rscript 检查包：{0}').format(e))
         return False
     text = (out.stdout or "")
     m_cran = re.search(r"CRAN_MISS:[ \t]*(.*)", text)
@@ -141,17 +149,17 @@ def check_packages(rscript: str) -> bool:
         miss = [p.strip() for p in (m.group(1).strip().strip("'\"") if m else "").split(",") if p.strip()]
         if miss:
             ok = False
-            print(f"  ✗ 缺 {label} 包：{', '.join(miss)}")
-            print(f"    安装：{install}(c({', '.join(repr(p) for p in miss)}))")
+            print(tr('  ✗ 缺 {0} 包：{1}').format(label, ', '.join(miss)))
+            print(tr('    安装：{0}(c({1}))').format(install, ', '.join((repr(p) for p in miss))))
         else:
-            print(f"  ✓ {label} 包齐全")
+            print(tr('  ✓ {0} 包齐全').format(label))
     gh = (m_gh.group(1).strip() if m_gh else "")
     if gh:
         ok = False
-        print("  ✗ 缺 GitHub 包：gground")
-        print("    安装：devtools::install_github('dxsbiocc/gground')")
+        print(tr('  ✗ 缺 GitHub 包：gground'))
+        print(tr("    安装：devtools::install_github('dxsbiocc/gground')"))
     else:
-        print("  ✓ GitHub 包（gground）齐全")
+        print(tr('  ✓ GitHub 包（gground）齐全'))
     return ok
 
 
@@ -163,10 +171,10 @@ def check_gmt() -> bool:
     )
     gmts = glob.glob(os.path.join(data, "*.gmt"))
     if gmts:
-        print(f"[2/3] MSigDB GMT 数据：✓ {len(gmts)} 个集合文件（{data}）")
+        print(tr('[2/3] MSigDB GMT 数据：✓ {0} 个集合文件（{1}）').format(len(gmts), data))
         return True
-    print(f"[2/3] MSigDB GMT 数据：✗ 未找到（期望目录 {data}）")
-    print("      富集/检索功能需要这批数据；请重新下载完整套件。")
+    print(tr('[2/3] MSigDB GMT 数据：✗ 未找到（期望目录 {0}）').format(data))
+    print(tr('      富集/检索功能需要这批数据；请重新下载完整套件。'))
     return False
 
 
@@ -184,7 +192,7 @@ def resolve_installer(osname: str, base: str) -> str | None:
     try:
         html = fetch(page_url)
     except Exception as e:
-        print(f"  ✗ 无法访问 {page_url}：{e}")
+        print(tr('  ✗ 无法访问 {0}：{1}').format(page_url, e))
         return None
     if osname == "Windows":
         m = re.search(r"R-\d+(?:\.\d+)+-win(?:\.32)?\.exe", html)
@@ -193,7 +201,7 @@ def resolve_installer(osname: str, base: str) -> str | None:
         m = (re.search(rf"R-\d+(?:\.\d+)+{want}\.pkg", html)
              or re.search(r"R-\d+(?:\.\d+)+\.pkg", html))
     if not m:
-        print(f"  ✗ 页面上没解析到安装包文件名（{page_url}）")
+        print(tr('  ✗ 页面上没解析到安装包文件名（{0}）').format(page_url))
         return None
     return page_url + m.group(0)
 
@@ -201,7 +209,7 @@ def resolve_installer(osname: str, base: str) -> str | None:
 def download(url: str, dest_dir: str) -> str | None:
     fn = url.rsplit("/", 1)[-1]
     dest = os.path.join(dest_dir, fn)
-    print(f"  下载 {url}")
+    print(tr('  下载 {0}').format(url))
     print(f"  ->   {dest}")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -223,10 +231,10 @@ def download(url: str, dest_dir: str) -> str | None:
                     else:
                         print(f"\r  {done/1e6:8.1f} MB", end="", flush=True)
         print()
-        print(f"  ✓ 下载完成（{os.path.getsize(dest)/1e6:.1f} MB）")
+        print(tr('  ✓ 下载完成（{0:.1f} MB）').format(os.path.getsize(dest) / 1000000.0))
         return dest
     except Exception as e:
-        print(f"\n  ✗ 下载失败：{e}")
+        print(tr('\n  ✗ 下载失败：{0}').format(e))
         if os.path.exists(dest):
             try:
                 os.remove(dest)
@@ -251,24 +259,24 @@ def offer_r_install(mirror_key: str, auto_yes: bool, print_url_only: bool) -> in
     osname = platform.system()
     base = MIRRORS.get(mirror_key, mirror_key.rstrip("/"))
     if osname == "Linux":
-        print("\nLinux 安装 R（用系统包管理器，无需下载安装器）：")
-        print("  Debian/Ubuntu : sudo apt install r-base r-base-dev")
-        print("  Fedora/RHEL   : sudo dnf install R")
-        print("  Arch          : sudo pacman -S r")
-        print(f"  更多：{base}/bin/linux/")
+        print(tr('\nLinux 安装 R（用系统包管理器，无需下载安装器）：'))
+        print(tr('  Debian/Ubuntu : sudo apt install r-base r-base-dev'))
+        print(tr('  Fedora/RHEL   : sudo dnf install R'))
+        print(tr('  Arch          : sudo pacman -S r'))
+        print(tr('  更多：{0}/bin/linux/').format(base))
         return 1
 
     page = base + R_PAGES[osname]
-    print(f"\nR 下载地址（{mirror_key}）：{page}")
+    print(tr('\nR 下载地址（{0}）：{1}').format(mirror_key, page))
     if mirror_key != "tuna":
-        print(f"国内镜像（清华）        ：{MIRRORS['tuna'] + R_PAGES[osname]}")
+        print(tr('国内镜像（清华）        ：{0}').format(MIRRORS['tuna'] + R_PAGES[osname]))
 
     if print_url_only:
         url = resolve_installer(osname, base)
-        print(f"最新安装包直链：{url or '（解析失败，请打开上方页面手动下载）'}")
+        print(tr('最新安装包直链：{0}').format(url or '（解析失败，请打开上方页面手动下载）'))
         return 1
 
-    prompt = "是否现在自动下载 R 安装包？[y/N] "
+    prompt = tr("是否现在自动下载 R 安装包？[y/N] ")
     if auto_yes or ask(prompt):
         dest_dir = os.path.join(os.path.expanduser("~"), "Downloads")
         if not os.path.isdir(dest_dir):
@@ -280,53 +288,54 @@ def offer_r_install(mirror_key: str, auto_yes: bool, print_url_only: bool) -> in
         if not dest:
             return 1
         if osname == "Windows":
-            print("\n下一步：双击运行安装包，或让我静默安装（需管理员授权弹窗）。")
-            if auto_yes or ask("是否现在启动静默安装？[y/N] "):
+            print(tr('\n下一步：双击运行安装包，或让我静默安装（需管理员授权弹窗）。'))
+            if auto_yes or ask(tr('是否现在启动静默安装？[y/N] ')):
                 try:
                     subprocess.Popen([dest, "/VERYSILENT", "/NORESTART"])
-                    print("  安装向导已启动；完成后重开终端，再跑一次本检查确认。")
+                    print(tr('  安装向导已启动；完成后重开终端，再跑一次本检查确认。'))
                 except Exception as e:
-                    print(f"  ✗ 启动安装器失败：{e}\n  请手动运行 {dest}")
+                    print(tr('  ✗ 启动安装器失败：{0}\n  请手动运行 {1}').format(e, dest))
             else:
-                print(f"  已取消安装。稍后手动运行：{dest}")
+                print(tr('  已取消安装。稍后手动运行：{0}').format(dest))
         else:  # macOS
-            print("\n下一步：")
-            if auto_yes or ask("是否现在打开安装向导？[y/N] "):
+            print(tr('\n下一步：'))
+            if auto_yes or ask(tr('是否现在打开安装向导？[y/N] ')):
                 try:
                     subprocess.run(["open", dest], check=False)
                 except Exception as e:
-                    print(f"  ✗ 打开失败：{e}\n  请手动双击 {dest}")
+                    print(tr('  ✗ 打开失败：{0}\n  请手动双击 {1}').format(e, dest))
             else:
-                print(f"  已取消。稍后双击 {dest} 安装。")
+                print(tr('  已取消。稍后双击 {0} 安装。').format(dest))
     else:
-        print("  已跳过下载。安装 R 后重新运行本检查即可。")
+        print(tr('  已跳过下载。安装 R 后重新运行本检查即可。'))
     return 1
 
 
 def main() -> int:
+    argv = configure()
     ap = argparse.ArgumentParser(
-        description="transcriptome-kit 环境检查与 R 安装助手")
+        description=tr('transcriptome-kit 环境检查与 R 安装助手'))
     ap.add_argument("--check-packages", action="store_true",
-                    help="检测到 R 后顺带检查各技能的 R 包依赖")
+                    help=tr('检测到 R 后顺带检查各技能的 R 包依赖'))
     ap.add_argument("--yes", "-y", action="store_true",
-                    help='所有确认自动选"是"（仅代理场景、用户明确同意后使用）')
+                    help=tr('所有确认自动选"是"（仅代理场景、用户明确同意后使用）'))
     ap.add_argument("--no-download", action="store_true",
-                    help="R 缺失时只打印地址，不询问下载")
-    ap.add_argument("--mirror", default="cran", help="cran | tuna | 自定义镜像根 URL")
+                    help=tr('R 缺失时只打印地址，不询问下载'))
+    ap.add_argument("--mirror", default="cran", help=tr('cran | tuna | 自定义镜像根 URL'))
     ap.add_argument("--print-download-url", action="store_true",
-                    help="只解析最新安装包直链后退出（不下载）")
+                    help=tr('只解析最新安装包直链后退出（不下载）'))
     ap.add_argument("--simulate-missing", action="store_true",
-                    help="假装没装 R（用于测试缺 R 分支，不改本机）")
-    args = ap.parse_args()
+                    help=tr('假装没装 R（用于测试缺 R 分支，不改本机）'))
+    args = ap.parse_args(argv)
 
     print("=" * 64)
-    print("transcriptome-kit 环境检查")
+    print(tr('transcriptome-kit 环境检查'))
     print("=" * 64)
 
     ok = True
 
     # [1/3] R
-    print("[1/3] 检查 R …")
+    print(tr('[1/3] 检查 R …'))
     rscript = None if args.simulate_missing else detect_r()
     if rscript:
         ver = r_version(rscript)
@@ -335,7 +344,7 @@ def main() -> int:
             # 已装 R 但用户只想看最新安装包直链
             return offer_r_install(args.mirror, True, True)
     else:
-        print("  ✗ 未检测到 R（本套件 6 个技能中有 5 个依赖 R）")
+        print(tr('  ✗ 未检测到 R（本套件 9 个技能中有 7 个依赖 R）'))
         if args.print_download_url or not args.no_download:
             return offer_r_install(args.mirror, args.yes, args.print_download_url)
         return 1
@@ -347,13 +356,13 @@ def main() -> int:
     if args.check_packages:
         ok = check_packages(rscript) and ok
     else:
-        print("[3/3] R 包依赖：跳过（需要时加 --check-packages）")
+        print(tr('[3/3] R 包依赖：跳过（需要时加 --check-packages）'))
 
     print()
     if ok:
-        print("✓ 环境就绪，套件可用。")
+        print(tr('✓ 环境就绪，套件可用。'))
         return 0
-    print("⚠ 环境不完整：按上方提示补齐后重跑本检查。")
+    print(tr('⚠ 环境不完整：按上方提示补齐后重跑本检查。'))
     return 1
 
 

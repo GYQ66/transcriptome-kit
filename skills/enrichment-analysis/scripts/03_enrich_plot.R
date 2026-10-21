@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 ## ===========================================================================
 ## 03_enrich_plot.R —— 富集结果「美化主图」
 ##
@@ -35,12 +46,12 @@ t0 <- Sys.time()
   cand <- c(cand, file.path(.get_script_dir(), "lib_enrich_common.R"),
             file.path(getwd(), "lib_enrich_common.R"))
   for (p in unique(cand)) if (file.exists(p)) return(p)
-  stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
-       "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
+  stop(tk_t("找不到 lib_enrich_common.R。已试：\n  "), paste(unique(cand), collapse = "\n  "),
+       tk_t("\n请用 run_enrich.sh 启动本脚本。"), call. = FALSE)
 }
 source(.find_lib())
 
-USAGE <- '
+USAGE <- tk_t('
 03_enrich_plot.R —— 富集结果美化主图（gground + ggprism 版式）
 
 输入：
@@ -107,7 +118,7 @@ USAGE <- '
 
 示例：
   bash run_enrich.sh 03_enrich_plot.R --in_dir=./enrich --prefix=GSE62452_T --direction=all
-'
+')
 
 opt <- parse_args()
 if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
@@ -117,7 +128,7 @@ if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
 in_dir <- oa(opt, "in_dir", NULL)
 prefix <- oa(opt, "prefix", NULL)
 if (is.null(in_dir) || is.null(prefix)) {
-  stop("必须给 --in_dir=<ORA 输出目录> 与 --prefix=<前缀>。", call. = FALSE)
+  stop(tk_t("必须给 --in_dir=<ORA 输出目录> 与 --prefix=<前缀>。"), call. = FALSE)
 }
 direction <- oa(opt, "direction", "all")
 dbs       <- toupper(oa_list(opt, "db", c("GO", "KEGG")))
@@ -163,7 +174,7 @@ if (is.null(out_base) || !nzchar(out_base)) {
   }
 }
 if (!mode %in% c("even", "per_ontology", "global")) {
-  stop("--mode 只能是 even（均衡配额，默认）/ per_ontology（每个分类各取前 N）或 global（全库取前 N），收到：",
+  stop(tk_t("--mode 只能是 even（均衡配额，默认）/ per_ontology（每个分类各取前 N）或 global（全库取前 N），收到："),
        mode, call. = FALSE)
 }
 
@@ -178,11 +189,11 @@ for (db in dbs) {
                                stringsAsFactors = FALSE, quote = "\"", comment.char = ""))
   hit <- intersect(gsea_cols, hdr)
   if (length(hit)) {
-    stop("检测到 GSEA 结果混入：", basename(f_try), " 含 GSEA 专有列（",
+    stop(tk_t("检测到 GSEA 结果混入："), basename(f_try), tk_t(" 含 GSEA 专有列（"),
          paste(hit, collapse = ", "), "）。\n",
-         "  美化主图只画 ORA 结果（01_enrich_ora.R 产物）。\n",
-         "  GSEA 结果单独展示：用 02_enrich_gsea.R 的 NES 条形图 ",
-         "(<prefix>_GSEA_top_NES.pdf/png)，或 --db= 去掉 GSEA 来源的表。",
+         tk_t("  美化主图只画 ORA 结果（01_enrich_ora.R 产物）。\n"),
+         tk_t("  GSEA 结果单独展示：用 02_enrich_gsea.R 的 NES 条形图 "),
+         tk_t("(<prefix>_GSEA_top_NES.pdf/png)，或 --db= 去掉 GSEA 来源的表。"),
          call. = FALSE)
   }
 }
@@ -195,23 +206,23 @@ dir_create(dirname(out_base))
 start_log(paste0(out_base, "_plot.log"))
 on.exit(close_log(), add = TRUE)
 
-print_banner("03_enrich_plot.R", "富集结果美化主图")
+print_banner("03_enrich_plot.R", tk_t("富集结果美化主图"))
 print_args(opt)
 note("")
 if (mode == "even") {
   if ("top" %in% names(opt)) {
-    note("⚠ even 模式下 --top 不生效：总条数由 --even_total=", as.integer(even_total),
-         " 均分到各分类。")
+    note(tk_t("⚠ even 模式下 --top 不生效：总条数由 --even_total="), as.integer(even_total),
+         tk_t(" 均分到各分类。"))
   }
   if ("max_terms" %in% names(opt)) {
-    note("⚠ even 模式下 --max_terms 不生效：总条数由 --even_total=",
-         as.integer(even_total), " 决定。")
+    note(tk_t("⚠ even 模式下 --max_terms 不生效：总条数由 --even_total="),
+         as.integer(even_total), tk_t(" 决定。"))
   }
 }
 
 for (p in c("ggplot2", "gground", "ggprism", "dplyr")) {
   if (!requireNamespace(p, quietly = TRUE)) {
-    stop("缺少 R 包：", p, "\n  gground 的安装方式：devtools::install_github(\"dxsbiocc/gground\")",
+    stop(tk_t("缺少 R 包："), p, tk_t("\n  gground 的安装方式：devtools::install_github(\"dxsbiocc/gground\")"),
          call. = FALSE)
   }
 }
@@ -225,10 +236,10 @@ read_one <- function(db) {
   if (!file.exists(f)) {
     alt <- file.path(in_dir, sprintf("%s_%s_%s_sig.csv", prefix, db, direction))
     if (file.exists(alt)) {
-      note("  ", db, "：找不到 ", basename(f), "，改用 ", basename(alt))
+      note("  ", db, tk_t("：找不到 "), basename(f), tk_t("，改用 "), basename(alt))
       f <- alt
     } else {
-      note("  ", db, "：没有这个文件，跳过（", basename(f), "）")
+      note("  ", db, tk_t("：没有这个文件，跳过（"), basename(f), "）")
       return(NULL)
     }
   }
@@ -247,15 +258,15 @@ read_one <- function(db) {
   if (any(bad)) d$ONTOLOGY[bad] <- db
   if (!"geneName" %in% names(d)) d$geneName <- d$geneID
   d$geneName[is.na(d$geneName)] <- ""
-  note(sprintf("  %-5s <- %s  (%d 条被检验条目)", db, basename(f), nrow(d)))
+  note(sprintf(tk_t("  %-5s <- %s  (%d 条被检验条目)"), db, basename(f), nrow(d)))
   d
 }
 
-note("读取富集表（方向 = ", direction, "）：")
+note(tk_t("读取富集表（方向 = "), direction, "）：")
 parts <- lapply(dbs, read_one)
 parts <- parts[!vapply(parts, is.null, TRUE)]
 if (!length(parts)) {
-  stop("没有读到任何富集表。请先跑 01_enrich_ora.R，或检查 --prefix / --direction / --db。",
+  stop(tk_t("没有读到任何富集表。请先跑 01_enrich_ora.R，或检查 --prefix / --direction / --db。"),
        call. = FALSE)
 }
 dat <- do.call(rbind, lapply(parts, function(d) {
@@ -274,7 +285,7 @@ dat$Count    <- suppressWarnings(as.numeric(dat$Count))
 dat$Description <- as.character(dat$Description)
 dat$ONTOLOGY <- as.character(dat$ONTOLOGY)
 dat <- dat[!is.na(dat$p.adjust) & !is.na(dat$Description), , drop = FALSE]
-if (!nrow(dat)) stop("读到的表里没有可用的 p.adjust / Description。", call. = FALSE)
+if (!nrow(dat)) stop(tk_t("读到的表里没有可用的 p.adjust / Description。"), call. = FALSE)
 
 ## ---- 过滤 -----------------------------------------------------------------
 ## --fig_filter 用的是"人话"（padj / p / qvalue），要映射回表里的列名。
@@ -285,23 +296,23 @@ filter_col <- switch(fig_filter,
                      fdr = "p.adjust",
                      NA_character_)
 if (fig_filter != "none" && fig_filter != "sig" && is.na(filter_col)) {
-  stop("--fig_filter 只能是 padj / p / qvalue / sig / none，收到：", fig_filter,
+  stop(tk_t("--fig_filter 只能是 padj / p / qvalue / sig / none，收到："), fig_filter,
        call. = FALSE)
 }
 if (!is.na(filter_col) && !filter_col %in% names(dat)) {
-  stop("表里没有列 ", filter_col, "，无法按 --fig_filter=", fig_filter, " 过滤。",
+  stop(tk_t("表里没有列 "), filter_col, tk_t("，无法按 --fig_filter="), fig_filter, tk_t(" 过滤。"),
        call. = FALSE)
 }
 note("")
-note(sprintf("过滤口径：%s%s <= %s",
+note(sprintf(tk_t("过滤口径：%s%s <= %s"),
              fig_filter,
-             if (!is.na(filter_col)) paste0("（列 ", filter_col, "）") else "",
+             if (!is.na(filter_col)) paste0(tk_t("（列 "), filter_col, "）") else "",
              fig_thr))
 if (fig_filter == "none") {
-  note("  不筛选，全部条目参与挑选")
+  note(tk_t("  不筛选，全部条目参与挑选"))
 } else if (fig_filter == "sig") {
   if (!"sig" %in% names(dat)) {
-    note("  表里没有 sig 列，退化为 p.adjust <= ", fig_thr)
+    note(tk_t("  表里没有 sig 列，退化为 p.adjust <= "), fig_thr)
     dat <- dat[dat$p.adjust <= fig_thr, , drop = FALSE]
   } else {
     dat <- dat[as.logical(dat$sig), , drop = FALSE]
@@ -313,11 +324,11 @@ if (fig_filter == "none") {
 
 ## ---- 可选的"按功能方向出图"（配合 04_enrich_summary.R）---------------------
 if (!is.null(func_csv) && nzchar(func_csv)) {
-  if (!file.exists(func_csv)) stop("找不到 --func_csv 指定的文件：", func_csv, call. = FALSE)
+  if (!file.exists(func_csv)) stop(tk_t("找不到 --func_csv 指定的文件："), func_csv, call. = FALSE)
   fc <- utils::read.csv(func_csv, check.names = FALSE, stringsAsFactors = FALSE,
                         quote = "\"", comment.char = "")
-  if (!"ID" %in% names(fc)) stop("--func_csv 的表里没有 ID 列：", func_csv, call. = FALSE)
-  if (!"func_cat" %in% names(fc)) stop("--func_csv 的表里没有 func_cat 列（应由 04_enrich_summary.R 产出）：",
+  if (!"ID" %in% names(fc)) stop(tk_t("--func_csv 的表里没有 ID 列："), func_csv, call. = FALSE)
+  if (!"func_cat" %in% names(fc)) stop(tk_t("--func_csv 的表里没有 func_cat 列（应由 04_enrich_summary.R 产出）："),
                                        func_csv, call. = FALSE)
   before <- nrow(dat)
   dat$func_cat <- fc$func_cat[match(dat$ID, fc$ID)]
@@ -326,23 +337,23 @@ if (!is.null(func_csv) && nzchar(func_csv)) {
     as.logical(fc$representative[match(dat$ID, fc$ID)])
   } else TRUE
   note("")
-  note("已按功能归类表筛选：", basename(func_csv))
+  note(tk_t("已按功能归类表筛选："), basename(func_csv))
   if (!is.null(category) && nzchar(category)) {
     dat <- dat[!is.na(dat$func_cat) & dat$func_cat == category, , drop = FALSE]
-    note("  只保留功能大类「", category, "」：", nrow(dat), " / ", before, " 条")
+    note(tk_t("  只保留功能大类「"), category, "」：", nrow(dat), " / ", before, tk_t(" 条"))
   } else {
-    note("  （未指定 --category，全部功能大类都保留）")
+    note(tk_t("  （未指定 --category，全部功能大类都保留）"))
   }
   if (use_rep) {
     n0 <- nrow(dat)
     dat <- dat[!is.na(dat$representative) & dat$representative, , drop = FALSE]
-    note("  只保留代表通路（去冗余后）：", nrow(dat), " / ", n0, " 条")
+    note(tk_t("  只保留代表通路（去冗余后）："), nrow(dat), " / ", n0, tk_t(" 条"))
   }
   if (!nrow(dat)) {
     avail <- sort(unique(fc$func_cat))
-    stop("按功能大类筛选后一条通路都不剩。\n",
+    stop(tk_t("按功能大类筛选后一条通路都不剩。\n"),
          if (!is.null(category) && nzchar(category))
-           paste0("该方向下没有「", category, "」的通路。可用的功能大类：\n  ",
+           paste0(tk_t("该方向下没有「"), category, tk_t("」的通路。可用的功能大类：\n  "),
                   paste(avail, collapse = "\n  ")) else "",
          call. = FALSE)
   }
@@ -353,14 +364,14 @@ cats_present <- unique(dat$ONTOLOGY)
 cats_present <- cats_present[!is.na(cats_present) &
                                nzchar(as.character(cats_present))]
 if (!length(cats_present) && nrow(dat)) {
-  note("⚠ 分类列（ONTOLOGY）全是空值，退回按 --db 给的库名分类。")
+  note(tk_t("⚠ 分类列（ONTOLOGY）全是空值，退回按 --db 给的库名分类。"))
   dat$ONTOLOGY <- rep(dbs, length.out = nrow(dat))
   cats_present <- unique(dat$ONTOLOGY)
 }
 if (!length(cats_present)) {
-  note("⚠ ", fig_filter, " <= ", fig_thr, " 之后一条都不剩。")
-  note("  -> 自动退化为不筛选，用全部条目出图。如果这不是你要的，",
-       "请放宽 --fig_thr 或改 --fig_filter=none。")
+  note("⚠ ", fig_filter, " <= ", fig_thr, tk_t(" 之后一条都不剩。"))
+  note(tk_t("  -> 自动退化为不筛选，用全部条目出图。如果这不是你要的，"),
+       tk_t("请放宽 --fig_thr 或改 --fig_filter=none。"))
   dat <- do.call(rbind, lapply(parts, function(d) {
     d[, intersect(c("ONTOLOGY", "ID", "Description", "pvalue", "p.adjust", "qvalue",
                     "geneID", "geneName", "Count"), names(d)), drop = FALSE]
@@ -375,16 +386,16 @@ if (!length(cats_present)) {
   cats_present <- unique(dat$ONTOLOGY)
   cats_present <- cats_present[!is.na(cats_present) &
                                  nzchar(as.character(cats_present))]
-  note("  现在共有分类：", paste(cats_present, collapse = ", "))
+  note(tk_t("  现在共有分类："), paste(cats_present, collapse = ", "))
 } else {
   all_cats <- unique(unlist(lapply(parts, function(d) as.character(d$ONTOLOGY))))
   dropped <- setdiff(all_cats, cats_present)
   if (length(dropped)) {
-    note("  提示：", paste(dropped, collapse = ", "),
-         " 在全表里有条目，但没有一条通过过滤 → 这张图里不会出现这些分类。")
+    note(tk_t("  提示："), paste(dropped, collapse = ", "),
+         tk_t(" 在全表里有条目，但没有一条通过过滤 → 这张图里不会出现这些分类。"))
   }
 }
-if (!nrow(dat)) stop("过滤后没有任何条目，无法出图。", call. = FALSE)
+if (!nrow(dat)) stop(tk_t("过滤后没有任何条目，无法出图。"), call. = FALSE)
 
 ## ---- 挑条目 -----------------------------------------------------------------
 ## even（默认，2026-09-25 起）：均衡配额。总条数固定 --even_total（默认 20），
@@ -403,7 +414,7 @@ if (mode == "even") {
     b0 <- nrow(pool)
     pool <- pool[!duplicated(pool$p.adjust), , drop = FALSE]
     if (nrow(pool) < b0) {
-      note(sprintf("  去重：p.adjust 相同的条目从 %d 条并到 %d 条（每档只留 Count 最多的）",
+      note(sprintf(tk_t("  去重：p.adjust 相同的条目从 %d 条并到 %d 条（每档只留 Count 最多的）"),
                    b0, nrow(pool)))
     }
   }
@@ -416,15 +427,15 @@ if (mode == "even") {
   take_i <- pmin(quota, stock)
   leftover <- even_total - sum(take_i)
   short <- cat_canon[stock < quota]
-  note(sprintf("挑法：均衡配额（--mode=even）：总条数固定 %d，%d 个分类各配 %d 条%s",
+  note(sprintf(tk_t("挑法：均衡配额（--mode=even）：总条数固定 %d，%d 个分类各配 %d 条%s"),
                as.integer(even_total), n_cat, as.integer(quota_base),
-               if (rem > 0) sprintf("（前 %d 个分类多 1 条）", as.integer(rem)) else ""))
-  note("  配额：", paste(sprintf("%s %d", cat_canon, quota), collapse = " / "))
-  note("  库存：", paste(sprintf("%s %d", cat_canon, stock), collapse = " / "))
+               if (rem > 0) sprintf(tk_t("（前 %d 个分类多 1 条）"), as.integer(rem)) else ""))
+  note(tk_t("  配额："), paste(sprintf("%s %d", cat_canon, quota), collapse = " / "))
+  note(tk_t("  库存："), paste(sprintf("%s %d", cat_canon, stock), collapse = " / "))
   if (length(short)) {
-    note("  ⚠ ", paste(sprintf("%s 只有 %d 条（配额 %d）", short, stock[short], quota[short]),
+    note("  ⚠ ", paste(sprintf(tk_t("%s 只有 %d 条（配额 %d）"), short, stock[short], quota[short]),
                       collapse = "；"),
-         " → 富余名额按 BP→CC→MF→KEGG 顺序轮转匀给还有存货的分类")
+         tk_t(" → 富余名额按 BP→CC→MF→KEGG 顺序轮转匀给还有存货的分类"))
   }
   guard <- 0L
   while (leftover > 0 && guard < 10000L) {
@@ -445,33 +456,33 @@ if (mode == "even") {
     head(d, take_i[[k]])
   }))
   if (sum(take_i) < even_total) {
-    note("⚠ 去重后全部库存只有 ", sum(take_i), " 条，不足 --even_total=",
-         as.integer(even_total), "，有多少画多少。")
+    note(tk_t("⚠ 去重后全部库存只有 "), sum(take_i), tk_t(" 条，不足 --even_total="),
+         as.integer(even_total), tk_t("，有多少画多少。"))
   }
-  note("  实际：", paste(sprintf("%s %d", cat_canon, take_i), collapse = " / "),
-       "（合计 ", sum(take_i), " 条）")
+  note(tk_t("  实际："), paste(sprintf("%s %d", cat_canon, take_i), collapse = " / "),
+       tk_t("（合计 "), sum(take_i), tk_t(" 条）"))
 } else if (mode == "global") {
   sel <- dat[order(dat$p.adjust, -dat$Count), , drop = FALSE]
   sel <- take(sel)
-  note(sprintf("挑法：全库按 p.adjust 排名取前 %s 条",
-               if (top_n > 0) as.integer(top_n) else "全部"))
+  note(sprintf(tk_t("挑法：全库按 p.adjust 排名取前 %s 条"),
+               if (top_n > 0) as.integer(top_n) else tk_t("全部")))
 } else {
   sel <- do.call(rbind, lapply(cats_present, function(k) {
     d <- dat[dat$ONTOLOGY == k, , drop = FALSE]
     d <- d[order(d$p.adjust, -d$Count), , drop = FALSE]
     take(d)
   }))
-  note(sprintf("挑法：每个分类各取 p.adjust 最小的前 %s 条",
-               if (top_n > 0) as.integer(top_n) else "全部"))
+  note(sprintf(tk_t("挑法：每个分类各取 p.adjust 最小的前 %s 条"),
+               if (top_n > 0) as.integer(top_n) else tk_t("全部")))
 }
 sel <- sel[!is.na(sel$p.adjust) & !is.na(sel$Description), , drop = FALSE]
-if (!nrow(sel)) stop("挑完一条都不剩（检查 --top / --db / 过滤口径）。", call. = FALSE)
+if (!nrow(sel)) stop(tk_t("挑完一条都不剩（检查 --top / --db / 过滤口径）。"), call. = FALSE)
 if (mode != "even" && dedup) {
   before <- nrow(sel)
   sel <- sel[order(sel$p.adjust, -sel$Count, sel$Description), , drop = FALSE]
   sel <- sel[!duplicated(sel$p.adjust), , drop = FALSE]
   if (nrow(sel) < before) {
-    note(sprintf("  去重：p.adjust 相同的条目从 %d 条并到 %d 条（每档只留 Count 最多的）",
+    note(sprintf(tk_t("  去重：p.adjust 相同的条目从 %d 条并到 %d 条（每档只留 Count 最多的）"),
                  before, nrow(sel)))
   }
 }
@@ -482,12 +493,12 @@ if (mode != "even" && dedup) {
 ## 挑条（per_ontology/global）+ 去重之后再统一截一次，保证无论哪种挑法、
 ## 哪个功能方向，最终图上的通路数都不会超过上限（默认 15）。
 if (mode != "even" && max_terms > 0 && nrow(sel) > max_terms) {
-  note(sprintf("⚠ 条目数 %d 超过 SCI 发表上限 --max_terms=%d，按 p.adjust 从小到大截断",
+  note(sprintf(tk_t("⚠ 条目数 %d 超过 SCI 发表上限 --max_terms=%d，按 p.adjust 从小到大截断"),
                nrow(sel), as.integer(max_terms)))
   sel <- sel[order(sel$p.adjust, -sel$Count), , drop = FALSE]
   cut_ids <- sel$Description[(max_terms + 1L):nrow(sel)]
   sel <- head(sel, max_terms)
-  note(sprintf("  截掉 %d 条（p.adjust 最大的一部分），例如：%s",
+  note(sprintf(tk_t("  截掉 %d 条（p.adjust 最大的一部分），例如：%s"),
                length(cut_ids),
                paste(head(as.character(cut_ids), 3), collapse = " | ")))
 }
@@ -502,13 +513,13 @@ sel$Description <- factor(sel$Description, levels = unique(sel$Description))
 sel <- tibble::rowid_to_column(sel, "index")
 
 note("")
-note(sprintf("入选 %d 条（%s）：", nrow(sel),
-             if (mode == "even") paste0("均衡配额，总 ", as.integer(even_total), " 条")
-             else if (top_n > 0) paste0("每类最多 ", top_n, " 条") else "不限条数"))
+note(sprintf(tk_t("入选 %d 条（%s）："), nrow(sel),
+             if (mode == "even") paste0(tk_t("均衡配额，总 "), as.integer(even_total), tk_t(" 条"))
+             else if (top_n > 0) paste0(tk_t("每类最多 "), top_n, tk_t(" 条")) else tk_t("不限条数")))
 tab <- as.data.frame(table(sel$ONTOLOGY))
 print(tab, row.names = FALSE)
 if (dedup) {
-  note(sprintf("  （已按 p.adjust 撞车去重；想保留全部请加 --dedup_padj=FALSE，入选中现有 %d 条）",
+  note(sprintf(tk_t("  （已按 p.adjust 撞车去重；想保留全部请加 --dedup_padj=FALSE，入选中现有 %d 条）"),
                nrow(sel)))
 }
 
@@ -529,7 +540,7 @@ if (max_genes > 0) {
                            paste0(paste(g[seq_len(max_genes)], collapse = "/"),
                                   " ... (+", length(g) - max_genes, ")")
                          }, "", USE.NAMES = FALSE)
-  note("基因名已截断到每条通路最多 ", max_genes, " 个")
+  note(tk_t("基因名已截断到每条通路最多 "), max_genes, tk_t(" 个"))
 }
 
 ## ---- 版式参数（对齐参考代码）----------------------------------------------
@@ -541,7 +552,7 @@ xaxis_max <- max(-log10(sel$p.adjust)) + 1
 ## 显式给了 --height 就完全按用户给的来（不做自适应）。
 h <- if ("height" %in% names(opt)) height else max(4.6, 0.34 * nrow(sel) + 2.2)
 if (!("height" %in% names(opt)) && abs(h - height) > 0.05) {
-  note(sprintf("画布高度自适应：%d 条 -> %.2f 英寸（默认 %s；想固定就显式写 --height=）",
+  note(sprintf(tk_t("画布高度自适应：%d 条 -> %.2f 英寸（默认 %s；想固定就显式写 --height=）"),
                nrow(sel), h, format(height)))
 }
 
@@ -564,15 +575,15 @@ if (auto_gene && lab_genes) {
   if (needed_in > avail_in) {
     if (auto_width) {
       width <- needed_in / PANEL_FRAC
-      note(sprintf("基因名最长 %d 字符，画布自动加宽到 %.2f 英寸（字号保持 %.1f）",
+      note(sprintf(tk_t("基因名最长 %d 字符，画布自动加宽到 %.2f 英寸（字号保持 %.1f）"),
                    chars_max, width, gene_size))
     } else {
       size_use <- max(2.0, gene_size * avail_in / needed_in)
-      note(sprintf("基因名最长 %d 字符，字体自动缩到 %.2f（原 %.1f）以装进 %.0f 英寸画布",
+      note(sprintf(tk_t("基因名最长 %d 字符，字体自动缩到 %.2f（原 %.1f）以装进 %.0f 英寸画布"),
                    chars_max, size_use, gene_size, width))
       if (size_use <= 2.01) {
-        note("  已到下限 2.0，仍可能压线。建议改用 --max_genes=20（截断并标注 '+n'）")
-        note("  或 --auto_width=TRUE（加宽画布、保持字号）。")
+        note(tk_t("  已到下限 2.0，仍可能压线。建议改用 --max_genes=20（截断并标注 '+n'）"))
+        note(tk_t("  或 --auto_width=TRUE（加宽画布、保持字号）。"))
       }
     }
   }
@@ -612,7 +623,7 @@ box_xmin <- box_xmax - box_units
 unit_in  <- (width * PANEL_FRAC) / (xaxis_max - box_xmin)
 row_in   <- h / nrow(sel)
 note("")
-note(sprintf("分类标签：每行最多 %d 字符（%s）→ 色块宽 %.2f 个数据单位（参考代码是 %.2f）",
+note(sprintf(tk_t("分类标签：每行最多 %d 字符（%s）→ 色块宽 %.2f 个数据单位（参考代码是 %.2f）"),
              fit_chars,
              paste(sprintf("%s => %s", cats, gsub("\n", "/", unname(lab_lines))),
                    collapse = "  "),
@@ -637,13 +648,13 @@ if (is.na(gene_dy)) {
   text_h_units <- line_in / row_in                 # 换算成 y 方向的单位（1 行 = 1 单位）
   gene_dy      <- bar_height / 2 + text_h_units / 2 + 0.05
 }
-note(sprintf("基因名位置：%s（柱高 %.2f，y 偏移 %.3f 行 = %.3f 英寸）",
-             if (gene_pos == "below") "彩色柱下方" else "彩色柱内部（参考代码原样）",
+note(sprintf(tk_t("基因名位置：%s（柱高 %.2f，y 偏移 %.3f 行 = %.3f 英寸）"),
+             if (gene_pos == "below") tk_t("彩色柱下方") else tk_t("彩色柱内部（参考代码原样）"),
              bar_height, gene_dy, gene_dy * row_in))
 
 pal <- build_pal(levels(sel$ONTOLOGY), pal_user, pal_idx)
 note("")
-note("配色（按分类名绑定）：")
+note(tk_t("配色（按分类名绑定）："))
 for (k in names(pal)) note(sprintf("  %-6s %s", k, pal[[k]]))
 
 ## ---- 作图 -----------------------------------------------------------------
@@ -707,13 +718,14 @@ for (ext in fmts) {
   } else {
     ggplot2::ggsave(f, p, width = width, height = h, dpi = dpi)
   }
-  note("已出图：", f)
+  note(tk_t("已出图："), f)
 }
 
 note("")
-note("共 ", nrow(sel), " 条通路；长宽 = ", width, " x ", round(h, 2), " 英寸")
-note("挑法 = ", mode,
-     if (mode == "even") paste0("（总 ", as.integer(even_total), " 条均衡配额）")
-     else if (top_n > 0) paste0("（前 ", top_n, " 条）") else "（不限条数）",
-     if (!is.null(category) && nzchar(category)) paste0("；功能大类 = ", category) else "")
-note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+note(tk_t("共 "), nrow(sel), tk_t(" 条通路；长宽 = "), width, " x ", round(h, 2), tk_t(" 英寸"))
+note(tk_t("挑法 = "), mode,
+     if (mode == "even") paste0(tk_t("（总 "), as.integer(even_total), tk_t(" 条均衡配额）"))
+     else if (top_n > 0) paste0(tk_t("（前 "), top_n, tk_t(" 条）")) else tk_t("（不限条数）"),
+     if (!is.null(category) && nzchar(category)) paste0(tk_t("；功能大类 = "), category) else "")
+note(tk_t("耗时："), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
+

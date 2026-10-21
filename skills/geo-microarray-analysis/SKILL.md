@@ -1,8 +1,14 @@
 ---
 name: geo-microarray-analysis
-description: GEO 芯片（microarray）表达谱的「三步式」分析流程。第一步用用户提供的 GSE 编号 + family.soft.gz + series_matrix.txt.gz 生成标准化表达矩阵、临床信息与分组候选报告；第二步按用户指定的分组做 limma 差异分析并绘制火山图与热图；第三步把多个数据集（含 TCGA 表达量）合并并用 ComBat / normalizeBetweenArrays 做批次矫正，输出合并矩阵与批次 QC 图表。覆盖探针注释转 Gene Symbol、重复基因合并、normalizeBetweenArrays 归一化、topTable、pheatmap、ggplot2、ComBat、多数据集取交集、批次效应 PCA。当用户提到 GEO / GSE 编号 / 表达矩阵标准化 / 探针注释 / 芯片数据去重 / limma 差异基因 / 火山图 / 热图 / 多数据集合并 / 批次矫正 / ComBat / 去批次 / 合并 GEO 等需求时使用。
-agent_created: true
+description: GEO 芯片（microarray）表达谱的「三步式」分析流程。第一步用用户提供的 GSE 编号 + family.soft.gz + series_matrix.txt.gz 生成标准化表达矩阵、临床信息与分组候选报告；第二步按用户指定的分组做 limma 差异分析并绘制火山图与热图；第三步把多个数据集（含 TCGA 表达量）合并并用 ComBat / normalizeBetweenArrays 做批次矫正，输出合并矩阵与批次 QC 图表。覆盖探针注释转 Gene Symbol、重复基因合并、normalizeBetweenArrays 归一化、topTable、pheatmap、ggplot2、ComBat、多数据集取交集、批次效应 PCA。当用户提到 GEO / GSE 编号 / 表达矩阵标准化 / 探针注释 / 芯片数据去重 / limma 差异基因 / 火山图 / 热图 / 多数据集合并 / 批次矫正 / ComBat / 去批次 / 合并 GEO 等需求时使用。 Normalize GEO microarray probes, annotate genes, run limma, and merge cohorts with batch correction.
+metadata:
+  agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # GEO 芯片数据：三步式标准化、差异分析与多数据集合并
 

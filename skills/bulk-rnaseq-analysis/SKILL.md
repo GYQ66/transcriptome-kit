@@ -1,9 +1,14 @@
 ---
 name: bulk-rnaseq-analysis
-description: Analyze bulk RNA-seq raw gene counts with DESeq2 using confirmed sample groups and clinical covariates. Use when users have an integer gene-by-sample counts matrix and sample metadata, including data prepared by geo-data-guide. TPM/FPKM are not valid inputs for DESeq2; use normalized expression only for applicable downstream analysis.
+description: Analyze bulk RNA-seq raw gene counts with DESeq2 using confirmed sample groups and clinical covariates. Use when users have an integer gene-by-sample counts matrix and sample metadata, including data prepared by geo-data-guide. TPM/FPKM are not valid inputs for DESeq2; use normalized expression only for applicable downstream analysis. Analyze bulk RNA-seq integer gene counts with DESeq2 and confirmed clinical sample groups.
 metadata:
   short-description: Bulk RNA-seq raw counts differential expression with clinical covariates
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # Bulk RNA-seq count analysis
 

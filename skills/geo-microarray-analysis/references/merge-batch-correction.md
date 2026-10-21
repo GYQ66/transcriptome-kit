@@ -1,3 +1,5 @@
+[简体中文](merge-batch-correction.md) | [English](merge-batch-correction.en.md)
+
 # 多数据集合并与批次矫正（03 步）
 
 `scripts/03_merge_batches.R` 的配套参考。本文记录设计依据、`ComBat` 的源码级行为、

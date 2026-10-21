@@ -1,4 +1,15 @@
 #!/usr/bin/env Rscript
+# Locate shared language resources for direct, wrapped and sourced execution.
+if (!exists("tk_t", mode="function")) local({
+  files <- unlist(lapply(sys.frames(), function(frame) frame$ofile))
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value=TRUE))
+  dirs <- unique(c(dirname(c(files, script)), getwd()))
+  for (i in 1:4) dirs <- unique(c(dirs, dirname(dirs)))
+  candidates <- c(file.path(dirs, "_lib_i18n.R"), file.path(dirs, "skills", "_lib_i18n.R"))
+  hit <- candidates[file.exists(candidates)]
+  if (!length(hit)) stop("Cannot locate transcriptome-kit language resources")
+  source(hit[1], encoding="UTF-8")
+})
 # ===========================================================================
 # 03_merge_batches.R  ——  【第三步】多数据集合并 + 批次矫正
 #
@@ -83,14 +94,14 @@ save_figure <- function(plot, file_base, width, height, style = "classic") {
       ggplot2::ggsave(paste0(file_base, ".svg"), plot, width = width, height = height,
                       device = svglite::svglite)
     } else {
-      msg("  ! 未安装 svglite，跳过 SVG 输出 (可选: install.packages('svglite'))；",
-          "矢量图可由 .pdf 替代")
+      msg(tk_t("  ! 未安装 svglite，跳过 SVG 输出 (可选: install.packages('svglite'))；"),
+          tk_t("矢量图可由 .pdf 替代"))
     }
     if (requireNamespace("ragg", quietly = TRUE)) {
       ggplot2::ggsave(paste0(file_base, ".tiff"), plot, width = width, height = height,
                       dpi = 600, device = ragg::agg_tiff)
     } else {
-      msg("  ! 未安装 ragg，跳过 TIFF 输出 (可选: install.packages('ragg'))")
+      msg(tk_t("  ! 未安装 ragg，跳过 TIFF 输出 (可选: install.packages('ragg'))"))
     }
   }
   invisible(NULL)
@@ -113,7 +124,7 @@ parse_args <- function(argv, defaults) {
   defaults
 }
 
-OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
+OPT <- parse_args(tk_args(), list(
   inputs = "", names = "", sep = "auto", pre = "auto", gene_case = "asis",
   toupper_scan = "TRUE", match = "intersect", min_expr = "0", na = "error",
   dup = "max", method = "combat", primary = "combat",
@@ -134,7 +145,7 @@ OPT <- parse_args(commandArgs(trailingOnly = TRUE), list(
 ))
 
 usage <- function() {
-  cat("
+  cat(tk_t("
 03_merge_batches.R —— 多数据集合并 + 批次矫正
 
 用法: Rscript 03_merge_batches.R --inputs=<矩阵1,矩阵2,...> [选项]
@@ -217,7 +228,7 @@ QC 图表:
   <prefix>_boxplot_before/.after  样本分布箱线图 (按批次着色)
   <prefix>_density_before/.after  样本密度曲线
   <prefix>.RData                  合并矩阵与批次/分组信息
-", sep = "")
+"), sep = "")
 }
 
 if (isTRUE(OPT$help) || identical(tolower(as.character(OPT$help)), "true")) { usage(); quit(status = 0) }
@@ -225,30 +236,30 @@ if (isTRUE(OPT$help) || identical(tolower(as.character(OPT$help)), "true")) { us
 # 输出目录自动创建 (否则 write.csv 会失败)
 if (!dir.exists(OPT$dir)) {
   dir.create(OPT$dir, recursive = TRUE, showWarnings = FALSE)
-  if (!dir.exists(OPT$dir)) stop("无法创建输出目录: ", OPT$dir)
+  if (!dir.exists(OPT$dir)) stop(tk_t("无法创建输出目录: "), OPT$dir)
 }
 
 ## ------------------------------ 依赖检查 ----------------------------------
 need <- c("limma", "ggplot2")
 hard_missing <- need[!vapply(need, function(p) requireNamespace(p, quietly = TRUE), logical(1))]
 if (length(hard_missing)) {
-  stop("缺少必需包: ", paste(hard_missing, collapse = ", "),
-       "\n  安装: BiocManager::install(c('limma')); install.packages('ggplot2')")
+  stop(tk_t("缺少必需包: "), paste(hard_missing, collapse = ", "),
+       tk_t("\n  安装: BiocManager::install(c('limma')); install.packages('ggplot2')"))
 }
 if (tolower(OPT$method) %in% c("combat", "both") && !requireNamespace("sva", quietly = TRUE)) {
-  stop("--method=", OPT$method, " 需要 sva 包。\n",
-       "  安装: BiocManager::install('sva')   或改用 --method=quantile")
+  stop("--method=", OPT$method, tk_t(" 需要 sva 包。\n"),
+       tk_t("  安装: BiocManager::install('sva')   或改用 --method=quantile"))
 }
 if (!requireNamespace("data.table", quietly = TRUE)) {
-  msg("  提示: 未安装 data.table，大文件读取会明显变慢 (install.packages('data.table'))")
+  msg(tk_t("  提示: 未安装 data.table，大文件读取会明显变慢 (install.packages('data.table'))"))
 }
 if (isTRUE(as.logical(OPT$ellipse)) && !requireNamespace("MASS", quietly = TRUE)) {
-  msg("  ! 未安装 MASS，跳过 PCA t 椭圆；散点、批次矫正和其余 QC 正常输出")
+  msg(tk_t("  ! 未安装 MASS，跳过 PCA t 椭圆；散点、批次矫正和其余 QC 正常输出"))
   OPT$ellipse <- "FALSE"
 }
 if (!requireNamespace("RSpectra", quietly = TRUE)) {
-  msg("  提示: 未安装 RSpectra，PCA 将退回 prcomp（样本数多时明显更慢，",
-      "15913 基因 x 967 样本实测要 5~10 分钟）。建议 install.packages('RSpectra')")
+  msg(tk_t("  提示: 未安装 RSpectra，PCA 将退回 prcomp（样本数多时明显更慢，"),
+      tk_t("15913 基因 x 967 样本实测要 5~10 分钟）。建议 install.packages('RSpectra')"))
 }
 
 ## ------------------------------ 工具函数 ----------------------------------
@@ -258,7 +269,7 @@ if (!requireNamespace("RSpectra", quietly = TRUE)) {
 # 随后报 "missing values in 'row.names' are not allowed"。故整体读入再单独取行名。
 # na.strings 刻意不含 "NA"，把 "NA" 当行名字面量保留；数值列的空值靠 as.numeric 转 NA。
 read_matrix_robust <- function(path, sep = "auto") {
-  if (!file.exists(path)) stop("找不到输入矩阵: ", path)
+  if (!file.exists(path)) stop(tk_t("找不到输入矩阵: "), path)
   if (identical(sep, "auto")) sep <- if (grepl("\\.csv$", path, ignore.case = TRUE)) "csv" else "tab"
   d <- NULL
   if (requireNamespace("data.table", quietly = TRUE)) {
@@ -276,12 +287,12 @@ read_matrix_robust <- function(path, sep = "auto") {
       read.table(path, header = TRUE, sep = "\t", check.names = FALSE, na.strings = "")
     }
   }
-  if (ncol(d) < 2L) stop("表达矩阵至少需要 2 列（基因名 + 至少 1 个样本）: ", path)
+  if (ncol(d) < 2L) stop(tk_t("表达矩阵至少需要 2 列（基因名 + 至少 1 个样本）: "), path)
   rn <- as.character(d[[1]])
   m  <- suppressWarnings(matrix(as.numeric(as.matrix(d[, -1, drop = FALSE])), nrow = nrow(d)))
   rownames(m) <- rn
   colnames(m) <- colnames(d)[-1]
-  if (anyNA(rownames(m))) stop("基因名中有 ", sum(is.na(rownames(m))), " 个 NA，请检查输入矩阵第一列: ", path)
+  if (anyNA(rownames(m))) stop(tk_t("基因名中有 "), sum(is.na(rownames(m))), tk_t(" 个 NA，请检查输入矩阵第一列: "), path)
   m
 }
 
@@ -296,7 +307,7 @@ needs_log2 <- function(m) {
 
 qsumm <- function(m) {
   qx <- stats::quantile(m[is.finite(m)], c(0, 0.25, 0.5, 0.75, 0.99, 1), na.rm = TRUE)
-  sprintf("min=%.2f Q1=%.2f 中位=%.2f Q3=%.2f Q99=%.2f max=%.2f",
+  sprintf(tk_t("min=%.2f Q1=%.2f 中位=%.2f Q3=%.2f Q99=%.2f max=%.2f"),
           qx[1], qx[2], qx[3], qx[4], qx[5], qx[6])
 }
 
@@ -308,7 +319,7 @@ dedupe_rows <- function(m, how = "max") {
     m <- m[order(rowMeans(m, na.rm = TRUE), decreasing = TRUE), , drop = FALSE]
   }
   m <- m[!duplicated(rownames(m)), , drop = FALSE]
-  msg("      同名基因去重: ", n0, " -> ", nrow(m), " 行 (策略 ", how, ")")
+  msg(tk_t("      同名基因去重: "), n0, " -> ", nrow(m), tk_t(" 行 (策略 "), how, ")")
   m
 }
 
@@ -328,18 +339,18 @@ dedupe_rows <- function(m, how = "max") {
 read_clinical_file <- function(path) {
   if (!nzchar(path)) return(NULL)
   if (!file.exists(path)) {
-    msg("  ! --clinical_files 里的文件不存在，已跳过该数据集: ", path)
+    msg(tk_t("  ! --clinical_files 里的文件不存在，已跳过该数据集: "), path)
     return(NULL)
   }
   d <- tryCatch(read.csv(path, header = TRUE, check.names = FALSE, na.strings = ""),
                 error = function(e) NULL)
   if (is.null(d) || ncol(d) < 2L) {
-    msg("  ! 临床表格式不对 (至少需要 样本名列 + 1 个表型列)，已跳过: ", path)
+    msg(tk_t("  ! 临床表格式不对 (至少需要 样本名列 + 1 个表型列)，已跳过: "), path)
     return(NULL)
   }
   rn <- as.character(d[[1]]); d <- d[, -1L, drop = FALSE]
   if (anyNA(rn) || any(!nzchar(trimws(rn))) || anyDuplicated(rn))
-    stop("临床表样本键 missing/duplicate，无法唯一匹配: ", path)
+    stop(tk_t("临床表样本键 missing/duplicate，无法唯一匹配: "), path)
   rownames(d) <- rn
   d[] <- lapply(d, function(x) trimws(as.character(x)))
   d
@@ -363,16 +374,16 @@ clin_grp_ann <- function(val, v, g) {
   if (is.null(g)) return("")
   gg <- unique(g[v == val & !is.na(v)])
   gg <- gg[!is.na(gg) & nzchar(gg)]
-  if (!length(gg)) return("   -> (未分组/已剔除)")
+  if (!length(gg)) return(tk_t("   -> (未分组/已剔除)"))
   if (length(gg) == 1L) return(paste0("   -> ", gg))
-  paste0("   -> 混合(", paste(sort(gg), collapse = "/"), ")")
+  paste0(tk_t("   -> 混合("), paste(sort(gg), collapse = "/"), ")")
 }
 
 # 逐数据集预处理。返回 list(mat=, action=)
 preprocess_one <- function(m, spec) {
   spec <- tolower(trimws(spec))
   if (!spec %in% c("auto", "none", "log2", "log2p1", "quantile", "log2pq", "log2p1pq")) {
-    stop("未知的 --pre 取值: ", spec, " (可选 auto|none|log2|log2p1|quantile|log2pq|log2p1pq)")
+    stop(tk_t("未知的 --pre 取值: "), spec, tk_t(" (可选 auto|none|log2|log2p1|quantile|log2pq|log2p1pq)"))
   }
   if (identical(spec, "auto")) {
     p3 <- substr(colnames(m)[1], 1, 3)
@@ -380,16 +391,16 @@ preprocess_one <- function(m, spec) {
     if (identical(p3, "TCG")) {
       # TCGA 表达量 (counts/TPM/FPKM): 只取对数，不再分位数归一化 (同 7.R)
       spec <- if (unlogged) "log2p1" else "none"
-      note <- sprintf("auto[TCG]: 判定%s -> %s", if (unlogged) "未取对数" else "已取对数",
-                      if (unlogged) "log2(x+1)" else "不做处理")
+      note <- sprintf(tk_t("auto[TCG]: 判定%s -> %s"), if (unlogged) tk_t("未取对数") else tk_t("已取对数"),
+                      if (unlogged) "log2(x+1)" else tk_t("不做处理"))
     } else {
       spec <- if (unlogged) "log2pq" else "quantile"
-      note <- sprintf("auto[%s]: 判定%s -> %s + normalizeBetweenArrays", p3,
-                      if (unlogged) "未取对数" else "已取对数",
-                      if (unlogged) "log2(x)" else "仅")
+      note <- sprintf(tk_t("auto[%s]: 判定%s -> %s + normalizeBetweenArrays"), p3,
+                      if (unlogged) tk_t("未取对数") else tk_t("已取对数"),
+                      if (unlogged) "log2(x)" else tk_t("仅"))
     }
   } else {
-    note <- paste0("指定 ", spec)
+    note <- paste0(tk_t("指定 "), spec)
   }
 
   if (spec %in% c("log2", "log2p1")) {
@@ -406,22 +417,22 @@ preprocess_one <- function(m, spec) {
 }
 
 ## -------------------- [1/8] 读取各数据集 ------------------------------------
-cat("\n================ 第三步: 多数据集合并 + 批次矫正 ================\n")
+cat(tk_t("\n================ 第三步: 多数据集合并 + 批次矫正 ================\n"))
 if (!nzchar(OPT$inputs)) {
-  msg("缺少 --inputs。")
+  msg(tk_t("缺少 --inputs。"))
   usage()
   quit(status = 1)
 }
 inputs <- trimws(strsplit(OPT$inputs, ",", fixed = TRUE)[[1]])
 inputs <- inputs[nzchar(inputs)]
 if (length(inputs) < 2L) {
-  stop("--inputs 至少需要 2 个矩阵 (收到 ", length(inputs), " 个)。只处理一个矩阵无需本步骤。")
+  stop(tk_t("--inputs 至少需要 2 个矩阵 (收到 "), length(inputs), tk_t(" 个)。只处理一个矩阵无需本步骤。"))
 }
 n_ds <- length(inputs)
 
 dsets <- if (nzchar(OPT$names)) trimws(strsplit(OPT$names, ",", fixed = TRUE)[[1]]) else character(0)
 if (length(dsets) && length(dsets) != n_ds) {
-  stop("--names 个数 (", length(dsets), ") 与 --inputs 个数 (", n_ds, ") 不一致")
+  stop(tk_t("--names 个数 ("), length(dsets), tk_t(") 与 --inputs 个数 ("), n_ds, tk_t(") 不一致"))
 }
 if (!length(dsets)) dsets <- sub("\\.[^.]*$", "", basename(inputs))
 dsets <- make.unique(dsets)
@@ -429,40 +440,40 @@ dsets <- make.unique(dsets)
 pres <- trimws(strsplit(OPT$pre, ";", fixed = TRUE)[[1]]); pres <- pres[nzchar(pres)]
 if (length(pres) == 1L) pres <- rep(pres, n_ds)
 if (length(pres) != n_ds) {
-  stop("--pre 个数 (", length(pres), ") 必须是 1 或与 --inputs 个数 (", n_ds, ") 相等")
+  stop(tk_t("--pre 个数 ("), length(pres), tk_t(") 必须是 1 或与 --inputs 个数 ("), n_ds, tk_t(") 相等"))
 }
 
-msg("[1/8] 读取 ", n_ds, " 个表达矩阵 ...")
+msg(tk_t("[1/8] 读取 "), n_ds, tk_t(" 个表达矩阵 ..."))
 mats <- vector("list", n_ds)
 n_gene_raw <- integer(n_ds)
 for (i in seq_len(n_ds)) {
   m <- read_matrix_robust(inputs[i], OPT$sep)
   mats[[i]] <- m
   n_gene_raw[i] <- nrow(m)
-  msg(sprintf("  %-16s %6d 基因 x %4d 样本   [%s]", dsets[i], nrow(m), ncol(m), basename(inputs[i])))
+  msg(sprintf(tk_t("  %-16s %6d 基因 x %4d 样本   [%s]"), dsets[i], nrow(m), ncol(m), basename(inputs[i])))
 }
 
 ## -------------------- [2/8] 逐数据集预处理 ---------------------------------
-msg("[2/8] 逐数据集预处理 (--pre) ...")
+msg(tk_t("[2/8] 逐数据集预处理 (--pre) ..."))
 pre_actions <- character(n_ds)
 n_gene_used <- integer(n_ds)
 for (i in seq_len(n_ds)) {
   before <- mats[[i]]
   res <- preprocess_one(before, pres[i])
   msg("  ", dsets[i], ": ", res$action)
-  msg("      对数化前 ", qsumm(before))
+  msg(tk_t("      对数化前 "), qsumm(before))
   mats[[i]] <- res$mat
-  msg("      处理后   ", qsumm(mats[[i]]))
+  msg(tk_t("      处理后   "), qsumm(mats[[i]]))
   pre_actions[i] <- res$action
   rm(before); if (i %% 2 == 0) invisible(gc(FALSE))
 }
 
 ## -------------------- [3/8] 基因名统一 + 交集 ------------------------------
-msg("[3/8] 基因名统一并取共同基因 ...")
+msg(tk_t("[3/8] 基因名统一并取共同基因 ..."))
 if (identical(OPT$gene_case, "upper")) {
-  msg("  --gene_case=upper: 全部基因名转为大写后匹配")
+  msg(tk_t("  --gene_case=upper: 全部基因名转为大写后匹配"))
 } else {
-  msg("  --gene_case=asis: 基因名原样匹配 (忠于 7.R)；交集偏少时可改用 --gene_case=upper")
+  msg(tk_t("  --gene_case=asis: 基因名原样匹配 (忠于 7.R)；交集偏少时可改用 --gene_case=upper"))
 }
 
 clean_mat <- function(m, dset) {
@@ -470,7 +481,7 @@ clean_mat <- function(m, dset) {
   if (identical(OPT$gene_case, "upper")) rn <- toupper(rn)
   bad <- is.na(rn) | !nzchar(rn) | rn %in% c("---", "NA", "na", "NULL")
   if (any(bad)) {
-    msg("      ", dset, ": 剔除 ", sum(bad), " 个无名/占位基因名 (空, ---, NA)")
+    msg("      ", dset, tk_t(": 剔除 "), sum(bad), tk_t(" 个无名/占位基因名 (空, ---, NA)"))
     m <- m[!bad, , drop = FALSE]; rn <- rn[!bad]
   }
   rownames(m) <- rn
@@ -490,11 +501,11 @@ if (n_ds > 1) for (i in 2:n_ds) {
   common_steps[i] <- length(common)
 }
 if (!length(common)) {
-  stop("共同基因为 0 个。请检查基因命名是否一致，或改用 --gene_case=upper / --match=union")
+  stop(tk_t("共同基因为 0 个。请检查基因命名是否一致，或改用 --gene_case=upper / --match=union"))
 }
 if (identical(OPT$match, "union")) {
   genes_final <- unique(unlist(lapply(mats, rownames)))
-  msg("  --match=union: 使用并集 ", length(genes_final), " 个基因 (交集 ", length(common), " 个)")
+  msg(tk_t("  --match=union: 使用并集 "), length(genes_final), tk_t(" 个基因 (交集 "), length(common), tk_t(" 个)"))
 } else {
   genes_final <- common
 }
@@ -508,7 +519,7 @@ if (isTRUE(as.logical(OPT$toupper_scan)) && identical(OPT$gene_case, "asis")) {
 }
 
 ## -------------------- [4/8] 合并 -------------------------------------------
-msg("[4/8] 合并矩阵 (--match=", OPT$match, ") ...")
+msg(tk_t("[4/8] 合并矩阵 (--match="), OPT$match, ") ...")
 subs <- lapply(mats, function(m) {
   out <- matrix(NA_real_, nrow = length(genes_final), ncol = ncol(m),
                 dimnames = list(genes_final, colnames(m)))
@@ -522,13 +533,13 @@ merged_raw <- do.call(cbind, subs)
 rm(subs, mats); invisible(gc(FALSE))
 
 if (anyDuplicated(colnames(merged_raw))) {
-  stop("合并矩阵样本键 duplicate: ", paste(unique(colnames(merged_raw)[duplicated(colnames(merged_raw))]),collapse=", "),
-       "。请在上游同时给表达列、分组和临床表加数据集前缀，或移除重复队列。")
+  stop(tk_t("合并矩阵样本键 duplicate: "), paste(unique(colnames(merged_raw)[duplicated(colnames(merged_raw))]),collapse=", "),
+       tk_t("。请在上游同时给表达列、分组和临床表加数据集前缀，或移除重复队列。"))
 }
 
 if (as.numeric(OPT$min_expr) > 0) {
   keep <- rowMeans(merged_raw, na.rm = TRUE) > as.numeric(OPT$min_expr)
-  msg("  --min_expr=", OPT$min_expr, ": 过滤 ", sum(!keep), " 个低表达基因")
+  msg("  --min_expr=", OPT$min_expr, tk_t(": 过滤 "), sum(!keep), tk_t(" 个低表达基因"))
   merged_raw <- merged_raw[keep, , drop = FALSE]
 }
 
@@ -537,99 +548,99 @@ if (na_n > 0) {
   kind <- tolower(as.character(OPT$na))
   if (identical(kind, "error")) {
     worst <- names(sort(rowSums(is.na(merged_raw)), decreasing = TRUE))[seq_len(min(5, nrow(merged_raw)))]
-    stop("合并矩阵含 ", na_n, " 个 NA (占 ", round(100 * na_n / length(merged_raw), 2), "%)。\n",
-         "  sva::ComBat 不接受 NA。缺失最多的基因: ", paste(worst, collapse = ", "), "\n",
-         "  处理方式:\n",
-         "    --na=rowmean  用该基因的行均值填补 (最常用)\n",
-         "    --na=zero     置为 0\n",
-         "    或 --match=intersect 只保留所有数据集都测到的基因")
+    stop(tk_t("合并矩阵含 "), na_n, tk_t(" 个 NA (占 "), round(100 * na_n / length(merged_raw), 2), "%)。\n",
+         tk_t("  sva::ComBat 不接受 NA。缺失最多的基因: "), paste(worst, collapse = ", "), "\n",
+         tk_t("  处理方式:\n"),
+         tk_t("    --na=rowmean  用该基因的行均值填补 (最常用)\n"),
+         tk_t("    --na=zero     置为 0\n"),
+         tk_t("    或 --match=intersect 只保留所有数据集都测到的基因"))
   } else if (identical(kind, "rowmean")) {
     rm_ <- rowMeans(merged_raw, na.rm = TRUE); rm_[!is.finite(rm_)] <- 0
     idx <- which(is.na(merged_raw), arr.ind = TRUE)
     merged_raw[idx] <- rm_[idx[, 1]]
-    msg("  --na=rowmean: 填补 ", na_n, " 个 NA")
+    msg(tk_t("  --na=rowmean: 填补 "), na_n, tk_t(" 个 NA"))
   } else if (identical(kind, "zero")) {
     merged_raw[is.na(merged_raw)] <- 0
-    msg("  --na=zero: 填补 ", na_n, " 个 NA")
+    msg(tk_t("  --na=zero: 填补 "), na_n, tk_t(" 个 NA"))
   } else {
-    stop("未知的 --na 取值: ", OPT$na, " (可选 error|rowmean|zero)")
+    stop(tk_t("未知的 --na 取值: "), OPT$na, tk_t(" (可选 error|rowmean|zero)"))
   }
 } else {
-  msg("  合并矩阵无 NA")
+  msg(tk_t("  合并矩阵无 NA"))
 }
-msg("  合并结果: ", nrow(merged_raw), " 基因 x ", ncol(merged_raw), " 样本")
+msg(tk_t("  合并结果: "), nrow(merged_raw), tk_t(" 基因 x "), ncol(merged_raw), tk_t(" 样本"))
 
 ## -------------------- [5/8] 批次 + 分组 ------------------------------------
-msg("[5/8] 构建批次与分组信息 ...")
+msg(tk_t("[5/8] 构建批次与分组信息 ..."))
 batch <- factor(ds_vec, levels = unique(ds_vec))
 
 if (nzchar(OPT$batch)) {
   bl <- trimws(strsplit(OPT$batch, ",", fixed = TRUE)[[1]])
-  if (length(bl) != n_ds) stop("--batch 个数 (", length(bl), ") 须等于数据集数 (", n_ds, ")")
+  if (length(bl) != n_ds) stop(tk_t("--batch 个数 ("), length(bl), tk_t(") 须等于数据集数 ("), n_ds, ")")
   batch <- factor(rep(bl, times = ds_counts), levels = unique(rep(bl, times = ds_counts)))
-  msg("  使用自定义批次标签: ", paste(levels(batch), collapse = ", "))
+  msg(tk_t("  使用自定义批次标签: "), paste(levels(batch), collapse = ", "))
 }
 
 if (nzchar(OPT$batch_file)) {
   bf <- read.csv(OPT$batch_file, header = TRUE, check.names = FALSE)
-  if (ncol(bf) < 2L) stop("--batch_file 需要两列: 样本名, 批次")
+  if (ncol(bf) < 2L) stop(tk_t("--batch_file 需要两列: 样本名, 批次"))
   if (anyNA(bf[[1]]) || any(!nzchar(trimws(as.character(bf[[1]])))) || anyDuplicated(bf[[1]]))
-    stop("--batch_file 样本键 missing/duplicate，无法唯一匹配")
+    stop(tk_t("--batch_file 样本键 missing/duplicate，无法唯一匹配"))
   idx <- match(colnames(merged_raw), as.character(bf[[1]]))
-  if (all(is.na(idx))) stop("--batch_file 第一列与合并矩阵样本名无一匹配")
+  if (all(is.na(idx))) stop(tk_t("--batch_file 第一列与合并矩阵样本名无一匹配"))
   bv <- trimws(as.character(bf[[2]])[idx]); bv[!is.na(bv) & !nzchar(bv)] <- NA_character_
   if (anyNA(bv)) {
-    stop("--batch_file 未覆盖 ", sum(is.na(bv)), " 个样本，例如: ",
+    stop(tk_t("--batch_file 未覆盖 "), sum(is.na(bv)), tk_t(" 个样本，例如: "),
          paste(utils::head(colnames(merged_raw)[is.na(bv)]), collapse = ", "))
   }
   batch <- factor(bv, levels = unique(bv))
-  msg("  使用 --batch_file 的批次划分: ", paste(levels(batch), collapse = ", "))
+  msg(tk_t("  使用 --batch_file 的批次划分: "), paste(levels(batch), collapse = ", "))
 }
-msg("  批次数: ", nlevels(batch), " -> ", paste(levels(batch), collapse = ", "))
+msg(tk_t("  批次数: "), nlevels(batch), " -> ", paste(levels(batch), collapse = ", "))
 
 group <- NULL
 if (nzchar(OPT$group_file)) {
   gf <- read.csv(OPT$group_file, header = TRUE, check.names = FALSE)
-  if (ncol(gf) < 2L) stop("--group_file 需要两列: 样本名, 分组")
+  if (ncol(gf) < 2L) stop(tk_t("--group_file 需要两列: 样本名, 分组"))
   if (anyNA(gf[[1]]) || any(!nzchar(trimws(as.character(gf[[1]])))) || anyDuplicated(gf[[1]]))
-    stop("--group_file 样本键 missing/duplicate，无法唯一匹配")
+    stop(tk_t("--group_file 样本键 missing/duplicate，无法唯一匹配"))
   gcol <- if (nzchar(OPT$group_col)) {
     j <- match(OPT$group_col, colnames(gf))
-    if (is.na(j)) stop("--group_col='", OPT$group_col, "' 不在文件列中: ", paste(colnames(gf), collapse = ", "))
+    if (is.na(j)) stop("--group_col='", OPT$group_col, tk_t("' 不在文件列中: "), paste(colnames(gf), collapse = ", "))
     j
   } else 2L
   idx <- match(colnames(merged_raw), as.character(gf[[1]]))
   group <- trimws(as.character(gf[[gcol]])[idx])
   group[!is.na(group) & !nzchar(group)] <- NA_character_
   n_miss <- sum(is.na(group))
-  msg("  分组文件匹配: ", sum(!is.na(group)), "/", ncol(merged_raw), " 个样本",
-      if (n_miss) paste0("，", n_miss, " 个未匹配") else "")
+  msg(tk_t("  分组文件匹配: "), sum(!is.na(group)), "/", ncol(merged_raw), tk_t(" 个样本"),
+      if (n_miss) paste0("，", n_miss, tk_t(" 个未匹配")) else "")
   if (n_miss) {
     if (identical(tolower(as.character(OPT$group_na)), "drop")) {
-      msg("  --group_na=drop: 从合并矩阵中剔除 ", n_miss, " 个无分组样本")
+      msg(tk_t("  --group_na=drop: 从合并矩阵中剔除 "), n_miss, tk_t(" 个无分组样本"))
       keepc <- !is.na(group)
       merged_raw <- merged_raw[, keepc, drop = FALSE]
       ds_vec <- ds_vec[keepc]
       batch  <- factor(as.character(batch[keepc]), levels = unique(as.character(batch[keepc])))
       group  <- group[keepc]
     } else {
-      stop("有 ", n_miss, " 个样本在分组文件中缺失 (例如 ",
+      stop(tk_t("有 "), n_miss, tk_t(" 个样本在分组文件中缺失 (例如 "),
            paste(utils::head(colnames(merged_raw)[is.na(group)]), collapse = ", "), ")。\n",
-           "  用 --group_na=drop 剔除这些样本，或补齐分组文件。")
+           tk_t("  用 --group_na=drop 剔除这些样本，或补齐分组文件。"))
     }
   }
-  msg("  分组水平: ", paste(names(table(group)), collapse = ", "))
+  msg(tk_t("  分组水平: "), paste(names(table(group)), collapse = ", "))
 }
 
 ## -------------------- [6/8] 批次矫正 ---------------------------------------
-msg("[6/8] 批次矫正 (--method=", OPT$method, ") ...")
+msg(tk_t("[6/8] 批次矫正 (--method="), OPT$method, ") ...")
 do_combat   <- tolower(as.character(OPT$method)) %in% c("combat", "both")
 do_quantile <- tolower(as.character(OPT$method)) %in% c("quantile", "both")
 
 combat_mod <- NULL
 if (do_combat && identical(tolower(as.character(OPT$combat_mod)), "group")) {
   if (is.null(group)) {
-    msg("  ! --combat_mod=group 但未提供 --group_file，将不保护生物学变异 (mod=NULL)")
+    msg(tk_t("  ! --combat_mod=group 但未提供 --group_file，将不保护生物学变异 (mod=NULL)"))
   } else {
     grp <- factor(group)
     # ComBat 内部: design <- cbind(batchmod, mod); check <- apply(design,2,all(x==1)); 去掉全 1 列
@@ -640,18 +651,18 @@ if (do_combat && identical(tolower(as.character(OPT$combat_mod)), "group")) {
     dchk <- as.matrix(dchk[, !apply(dchk, 2, function(x) all(x == 1)), drop = FALSE])
     if (qr(dchk)$rank < ncol(dchk)) {
       ct <- capture.output(print(table(batch = batch, group = group)))
-      stop("分组与批次混杂: 用 mod=~group 时设计矩阵秩不足，ComBat 会拒绝运行。\n",
-           "  批次 x 分组 交叉表:\n    ", paste(ct, collapse = "\n    "), "\n",
-           "  含义: 某些批次内只有一个分组水平，无法把“批次效应”与“生物学差异”分开估计。\n",
-           "  可选做法:\n",
-           "    1) --combat_mod=none 不做生物变异保护 (仅当批次间分组构成相似时才安全)\n",
-           "    2) 只合并分组构成相近的数据集\n",
-           "    3) --method=quantile (不做批次参数估计，不受此限制)")
+      stop(tk_t("分组与批次混杂: 用 mod=~group 时设计矩阵秩不足，ComBat 会拒绝运行。\n"),
+           tk_t("  批次 x 分组 交叉表:\n    "), paste(ct, collapse = "\n    "), "\n",
+           tk_t("  含义: 某些批次内只有一个分组水平，无法把“批次效应”与“生物学差异”分开估计。\n"),
+           tk_t("  可选做法:\n"),
+           tk_t("    1) --combat_mod=none 不做生物变异保护 (仅当批次间分组构成相似时才安全)\n"),
+           tk_t("    2) 只合并分组构成相近的数据集\n"),
+           tk_t("    3) --method=quantile (不做批次参数估计，不受此限制)"))
     }
     combat_mod <- stats::model.matrix(~ grp)
-    msg("  ComBat 保护生物学变异: mod = model.matrix(~ group)，分组水平 ",
+    msg(tk_t("  ComBat 保护生物学变异: mod = model.matrix(~ group)，分组水平 "),
         paste(levels(grp), collapse = "/"))
-    msg("  批次 x 分组 交叉表:")
+    msg(tk_t("  批次 x 分组 交叉表:"))
     for (ln in capture.output(print(table(batch = batch, group = group)))) msg("    ", ln)
   }
 }
@@ -667,29 +678,29 @@ if (do_combat) {
     mean.only = isTRUE(as.logical(OPT$combat_mean_only)),
     ref.batch = ref_batch)
   rownames(merged_combat) <- rownames(merged_raw); colnames(merged_combat) <- colnames(merged_raw)
-  msg("  ComBat 完成，用时 ", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+  msg(tk_t("  ComBat 完成，用时 "), round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
 }
 if (do_quantile) {
   merged_quantile <- limma::normalizeBetweenArrays(merged_raw)
   rownames(merged_quantile) <- rownames(merged_raw); colnames(merged_quantile) <- colnames(merged_raw)
-  msg("  normalizeBetweenArrays 完成")
+  msg(tk_t("  normalizeBetweenArrays 完成"))
 }
 
 if (do_combat && do_quantile) {
   merged <- if (identical(tolower(as.character(OPT$primary)), "quantile")) merged_quantile else merged_combat
-  msg("  --method=both: 主产物取 ", tolower(as.character(OPT$primary)),
-      " (另一份另存为 ", OPT$prefix, "_merged_", setdiff(c("combat", "quantile"), tolower(as.character(OPT$primary))), ".csv)")
+  msg(tk_t("  --method=both: 主产物取 "), tolower(as.character(OPT$primary)),
+      tk_t(" (另一份另存为 "), OPT$prefix, "_merged_", setdiff(c("combat", "quantile"), tolower(as.character(OPT$primary))), ".csv)")
 } else if (do_combat) {
   merged <- merged_combat
 } else if (do_quantile) {
   merged <- merged_quantile
 } else {
   merged <- merged_raw
-  msg("  --method=none: 未做批次矫正，主产物 = 合并原始矩阵")
+  msg(tk_t("  --method=none: 未做批次矫正，主产物 = 合并原始矩阵"))
 }
 
 ## -------------------- [7/8] QC 图表 ----------------------------------------
-msg("[7/8] 生成 QC 图表 ...")
+msg(tk_t("[7/8] 生成 QC 图表 ..."))
 suppressMessages(library(ggplot2))
 style <- tolower(as.character(OPT$fig_style))
 thm <- if (identical(style, "nature")) theme_nature(7) else theme_classic_std(14)
@@ -717,7 +728,7 @@ pal_for <- function(lv) stats::setNames(rep(BATCH_COLS, length.out = length(lv))
 pca_of <- function(m, top = 0, npc = 10) {
   ok <- apply(m, 1, function(x) all(is.finite(x)) && stats::sd(x) > 0)
   m <- m[ok, , drop = FALSE]
-  if (!nrow(m)) stop("所有基因都是常数或含 NA，无法做 PCA")
+  if (!nrow(m)) stop(tk_t("所有基因都是常数或含 NA，无法做 PCA"))
   if (top > 0 && nrow(m) > top) {
     m <- m[order(apply(m, 1, stats::var), decreasing = TRUE)[seq_len(top)], , drop = FALSE]
   }
@@ -755,8 +766,8 @@ pca_top <- as.integer(OPT$pca_top)
 t0 <- Sys.time()
 pca_before <- pca_of(merged_raw, pca_top, OPT$pca_npc)
 pca_after  <- pca_of(merged,     pca_top, OPT$pca_npc)
-msg("  PCA 完成 (", pca_before$engine, ")，用时 ",
-    round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")
+msg(tk_t("  PCA 完成 ("), pca_before$engine, tk_t(")，用时 "),
+    round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), tk_t(" 秒"))
 ve_b <- round(100 * pca_before$sdev^2 / pca_before$total_var, 1)
 ve_a <- round(100 * pca_after$sdev^2  / pca_after$total_var, 1)
 
@@ -765,7 +776,7 @@ plot_pca <- function(pca, ve, meta, color_by, ttl) {
   sc <- pca$x
   if (!identical(rownames(sc), rownames(meta))) {
     if (is.null(rownames(sc)) && nrow(sc) == nrow(meta)) rownames(sc) <- rownames(meta)
-    else stop("PCA 得分 (", nrow(sc), " 行) 与样本表 (", nrow(meta), " 行) 对不上")
+    else stop(tk_t("PCA 得分 ("), nrow(sc), tk_t(" 行) 与样本表 ("), nrow(meta), tk_t(" 行) 对不上"))
   }
   df <- data.frame(PC1 = sc[, 1], PC2 = sc[, 2],
                    meta[rownames(sc), , drop = FALSE], stringsAsFactors = FALSE)
@@ -812,7 +823,7 @@ if (!is.null(group) && identical(pca_color, "batch")) {
   save_figure(plot_pca(pca_after, ve_a, meta, "group", "PCA - after correction (by group)"),
               file.path(OPT$dir, paste0(OPT$prefix, "_pca_after_group")), pca_sz[1], pca_sz[2], style)
 }
-msg(sprintf("  批次效应: 批次对 PC1 解释方差 %.1f%% (p=%.3g) -> %.1f%% (p=%.3g)",
+msg(sprintf(tk_t("  批次效应: 批次对 PC1 解释方差 %.1f%% (p=%.3g) -> %.1f%% (p=%.3g)"),
             100 * r2_b[1, 1], r2_b[1, 2], 100 * r2_a[1, 1], r2_a[1, 2]))
 
 # --- 箱线图 (按样本分位数直接绘制，避免把大矩阵融成长表) ---
@@ -861,8 +872,8 @@ if (isTRUE(as.logical(OPT$density))) {
   sel <- colnames(merged_raw)
   if (dmax > 0 && length(sel) > dmax) {
     set.seed(1); sel <- sort(sample(sel, dmax))
-    msg("  密度图: 样本数 ", ncol(merged_raw), " > --density_max=", dmax,
-        "，随机抽 ", dmax, " 条曲线 (set.seed(1) 可复现)")
+    msg(tk_t("  密度图: 样本数 "), ncol(merged_raw), " > --density_max=", dmax,
+        tk_t("，随机抽 "), dmax, tk_t(" 条曲线 (set.seed(1) 可复现)"))
   }
   dens_df <- function(m) {
     parts <- lapply(sel, function(s) {
@@ -890,7 +901,7 @@ if (isTRUE(as.logical(OPT$density))) {
 # --- 样本相关性热图 (可选) ---
 if (isTRUE(as.logical(OPT$cor_heatmap))) {
   if (!requireNamespace("pheatmap", quietly = TRUE)) {
-    msg("  ! 未安装 pheatmap，跳过相关性热图 (install.packages('pheatmap'))")
+    msg(tk_t("  ! 未安装 pheatmap，跳过相关性热图 (install.packages('pheatmap'))"))
   } else {
     cmax <- as.integer(OPT$cor_max)
     selc <- colnames(merged)
@@ -900,7 +911,7 @@ if (isTRUE(as.logical(OPT$cor_heatmap))) {
       selc <- unlist(lapply(split(selc, as.character(batch)), function(s)
         if (length(s) <= per) s else sample(s, per)), use.names = FALSE)
       selc <- utils::head(selc, cmax)
-      msg("  相关热图: 按批次抽样 ", length(selc), " / ", ncol(merged), " 个样本")
+      msg(tk_t("  相关热图: 按批次抽样 "), length(selc), " / ", ncol(merged), tk_t(" 个样本"))
     }
     cc  <- stats::cor(merged[, selc, drop = FALSE], method = "pearson")
     ord <- order(as.character(batch)[match(selc, colnames(merged))])
@@ -929,13 +940,13 @@ if (isTRUE(as.logical(OPT$cor_heatmap))) {
 }
 
 ## -------------------- [8/8] 导出 -------------------------------------------
-msg("[8/8] 写出结果 ...")
+msg(tk_t("[8/8] 写出结果 ..."))
 save_txt <- isTRUE(as.logical(OPT$save_txt))
 save_raw <- isTRUE(as.logical(OPT$save_raw))
 n_cell <- as.numeric(nrow(merged)) * ncol(merged)
 if (save_txt && save_raw && n_cell > 5e6) {
-  msg("  提示: 矩阵较大 (", nrow(merged), " x ", ncol(merged), ")，写 4 个文本文件较慢；",
-      "不需要未矫正矩阵/制表符版可加 --save_raw=FALSE / --save_txt=FALSE (RData 里始终保留)")
+  msg(tk_t("  提示: 矩阵较大 ("), nrow(merged), " x ", ncol(merged), tk_t(")，写 4 个文本文件较慢；"),
+      tk_t("不需要未矫正矩阵/制表符版可加 --save_raw=FALSE / --save_txt=FALSE (RData 里始终保留)"))
 }
 write_matrix <- function(m, base) {
   # .csv 是 02_deg_plots.R 的输入格式 (read_matrix 同时支持 .csv 与 .txt)
@@ -981,8 +992,8 @@ if (!is.null(group)) {
 tmpl_group <- if (is.null(group)) rep("", ncol(merged)) else ifelse(is.na(group), "", group)
 write.csv(data.frame(sample = colnames(merged), group = tmpl_group, check.names = FALSE),
           file.path(OPT$dir, paste0(OPT$prefix, "_group_template.csv")), row.names = FALSE)
-msg("  分组模板    : ", OPT$prefix, "_group_template.csv (", ncol(merged),
-    " 个样本已列好; 用户自己给了分组表的话也可以直接用 --group_file= 喂进来)")
+msg(tk_t("  分组模板    : "), OPT$prefix, "_group_template.csv (", ncol(merged),
+    tk_t(" 个样本已列好; 用户自己给了分组表的话也可以直接用 --group_file= 喂进来)"))
 
 ## -------------------- 合并临床信息 + 分组候选报告 ---------------------------
 # 下游做差异分析必须由用户指定分组，而用户需要看到"每个数据集有哪些临床列、
@@ -997,7 +1008,7 @@ if (nzchar(OPT$clinical_files)) {
   clin_paths <- trimws(strsplit(OPT$clinical_files, ",", fixed = TRUE)[[1]])
   if (length(clin_paths) < n_ds) clin_paths <- c(clin_paths, rep("", n_ds - length(clin_paths)))
   if (length(clin_paths) > n_ds) {
-    msg("  ! --clinical_files 给了 ", length(clin_paths), " 个，数据集只有 ", n_ds, " 个，多余的忽略")
+    msg(tk_t("  ! --clinical_files 给了 "), length(clin_paths), tk_t(" 个，数据集只有 "), n_ds, tk_t(" 个，多余的忽略"))
     clin_paths <- clin_paths[seq_len(n_ds)]
   }
 }
@@ -1045,44 +1056,44 @@ if (any(nzchar(clin_paths))) {
   ## ---- 候选报告 (给用户看，用来决定分组) ----
   L <- character(0); add <- function(...) L <<- c(L, paste0(...))
   W <- 70
-  add("合并矩阵的分组候选报告 —— 供人工确定差异分析的分组")
+  add(tk_t("合并矩阵的分组候选报告 —— 供人工确定差异分析的分组"))
   add(strrep("=", W))
-  add(sprintf("生成时间        : %s", format(Sys.time())))
-  add(sprintf("合并矩阵        : %d 基因 x %d 样本", nrow(merged), ncol(merged)))
-  add(sprintf("参与合并的数据集: %d 个 -> %s", n_ds, paste(dsets, collapse = ", ")))
-  add(sprintf("批次            : %s", paste(levels(batch), collapse = ", ")))
-  add(sprintf("合并临床表      : %s_clinical.csv (样本名为行名)", OPT$prefix))
-  add(sprintf("统一分组        : %s", if (is.null(group)) "尚未提供 (下游跑 02 之前必须补上)"
+  add(sprintf(tk_t("生成时间        : %s"), format(Sys.time())))
+  add(sprintf(tk_t("合并矩阵        : %d 基因 x %d 样本"), nrow(merged), ncol(merged)))
+  add(sprintf(tk_t("参与合并的数据集: %d 个 -> %s"), n_ds, paste(dsets, collapse = ", ")))
+  add(sprintf(tk_t("批次            : %s"), paste(levels(batch), collapse = ", ")))
+  add(sprintf(tk_t("合并临床表      : %s_clinical.csv (样本名为行名)"), OPT$prefix))
+  add(sprintf(tk_t("统一分组        : %s"), if (is.null(group)) tk_t("尚未提供 (下游跑 02 之前必须补上)")
                                         else paste(names(table(group)), collapse = ", ")))
   add("")
-  add("【这份报告是干什么的】")
-  add("  合并后的矩阵只有数值。分组是生物学判断，脚本不会替你选。")
-  add("  请把本报告 + <prefix>_clinical.csv 一起交给用户，让他确认三件事:")
-  add("    1) 每个数据集用哪一列做分组 (下表 [n] 标出的候选列)")
-  add("    2) 该列哪些取值算 case、哪些算 control、哪些样本要剔除")
-  add("    3) 对比方向 (contrast 里谁做分子、谁做分母)")
-  add("  或者他直接给你一张自己的分组表 (两列 样本名,分组) —— 见下方\"下一步 D\"。")
-  add("  拿到答复后再跑 02 步；若只想换分组而不想重算批次矫正，先跑")
-  add("  03b_merge_from_geo.R --stage=group 重导出分组表。")
-  add("  另外: 用户也可以直接给一张他自己的分组表（两列 样本名,分组）——")
-  add("  见下方\"下一步 D\"，那是最省事的回答方式。")
+  add(tk_t("【这份报告是干什么的】"))
+  add(tk_t("  合并后的矩阵只有数值。分组是生物学判断，脚本不会替你选。"))
+  add(tk_t("  请把本报告 + <prefix>_clinical.csv 一起交给用户，让他确认三件事:"))
+  add(tk_t("    1) 每个数据集用哪一列做分组 (下表 [n] 标出的候选列)"))
+  add(tk_t("    2) 该列哪些取值算 case、哪些算 control、哪些样本要剔除"))
+  add(tk_t("    3) 对比方向 (contrast 里谁做分子、谁做分母)"))
+  add(tk_t("  或者他直接给你一张自己的分组表 (两列 样本名,分组) —— 见下方\"下一步 D\"。"))
+  add(tk_t("  拿到答复后再跑 02 步；若只想换分组而不想重算批次矫正，先跑"))
+  add(tk_t("  03b_merge_from_geo.R --stage=group 重导出分组表。"))
+  add(tk_t("  另外: 用户也可以直接给一张他自己的分组表（两列 样本名,分组）——"))
+  add(tk_t("  见下方\"下一步 D\"，那是最省事的回答方式。"))
   add("")
-  add("---------------- 各数据集的候选分组列 ----------------")
+  add(tk_t("---------------- 各数据集的候选分组列 ----------------"))
   for (i in seq_len(n_ds)) {
     g <- dsets[i]; d <- clins[[i]]
     sel <- which(ds_vec == g)                  # 该数据集进入最终矩阵的样本
     add("")
     if (is.null(d)) {
-      add(sprintf("[%s] 未提供临床表 (本矩阵内 %d 个样本)", g, length(sel)))
-      add("      -> 无法参与分组推导，只能靠 --group_file 手工给分组。")
+      add(sprintf(tk_t("[%s] 未提供临床表 (本矩阵内 %d 个样本)"), g, length(sel)))
+      add(tk_t("      -> 无法参与分组推导，只能靠 --group_file 手工给分组。"))
       next
     }
     j    <- match(smp[sel], rownames(d))       # 样本 -> 临床表行号
     n_c  <- nrow(d); n_k <- sum(!is.na(j))
     kept <- rep(FALSE, n_c); kept[stats::na.omit(j)] <- TRUE
-    add(sprintf("[%s]  临床表 %d 个样本 | 进入最终矩阵 %d 个%s | 表型列 %d 个",
+    add(sprintf(tk_t("[%s]  临床表 %d 个样本 | 进入最终矩阵 %d 个%s | 表型列 %d 个"),
                 g, n_c, n_k,
-                if (n_c > n_k) sprintf(" (%d 个未进入矩阵)", n_c - n_k) else "",
+                if (n_c > n_k) sprintf(tk_t(" (%d 个未进入矩阵)"), n_c - n_k) else "",
                 ncol(d)))
     gg_keep <- if (is.null(group)) NULL else group[sel]
     k <- 0L; hi <- character(0)
@@ -1096,13 +1107,13 @@ if (any(nzchar(clin_paths))) {
         vv <- trimws(vall); vv <- vv[!is.na(vv) & nzchar(vv)]
         if (length(vv)) {
           nu <- length(unique(vv))
-          hi <- c(hi, sprintf("%s(%d 个取值%s)", cc, nu,
-                              if (nu < 2L) ", 单一" else ", 过多"))
+          hi <- c(hi, sprintf(tk_t("%s(%d 个取值%s)"), cc, nu,
+                              if (nu < 2L) tk_t(", 单一") else tk_t(", 过多")))
         }
         next
       }
       k <- k + 1L
-      add(sprintf("   [%d] %s   (%d 个唯一值, 合计 %d)", k, cc, length(tb), sum(tb)))
+      add(sprintf(tk_t("   [%d] %s   (%d 个唯一值, 合计 %d)"), k, cc, length(tb), sum(tb)))
       # 取值名字可能很长（GEO 的 source_name_ch1 常见 40+ 字符），按本列最长值
       # 自适应对齐，否则计数会被挤到右边、整块看起来错位
       wv <- min(52L, max(44L, max(nchar(names(tb)))))
@@ -1110,22 +1121,22 @@ if (any(nzchar(clin_paths))) {
       for (nm in names(tb)) {
         n_all <- as.integer(tb[[nm]])
         inmat <- which(vall == nm); n_in <- sum(kept[inmat])
-        ann <- if (!n_in) "   -> (未进入矩阵, 已剔除)"
+        ann <- if (!n_in) tk_t("   -> (未进入矩阵, 已剔除)")
                else clin_grp_ann(nm, d[[cc]][j], gg_keep)
         add(sprintf(fmtv, nm, n_all,
-                    if (n_in < n_all) sprintf(" [保留 %d/%d]", n_in, n_all) else "", ann))
+                    if (n_in < n_all) sprintf(tk_t(" [保留 %d/%d]"), n_in, n_all) else "", ann))
       }
     }
     if (k == 0L) {
-      add("   (没有取值数适中的列，无法直接作分组；可用 --group_regex 从下面的列提取)")
+      add(tk_t("   (没有取值数适中的列，无法直接作分组；可用 --group_regex 从下面的列提取)"))
     }
     if (length(hi)) {
-      add(sprintf("   其他列 (不直接作分组): %s", paste(utils::head(hi, 6), collapse = ", ")))
-      if (length(hi) > 6L) add(sprintf("   ... 另有 %d 列", length(hi) - 6L))
+      add(sprintf(tk_t("   其他列 (不直接作分组): %s"), paste(utils::head(hi, 6), collapse = ", ")))
+      if (length(hi) > 6L) add(sprintf(tk_t("   ... 另有 %d 列"), length(hi) - 6L))
     }
   }
   add("")
-  add("---------------- 跨数据集的同名临床列 ----------------")
+  add(tk_t("---------------- 跨数据集的同名临床列 ----------------"))
   if (length(uniq)) {
     w <- max(nchar(dsets))
     shared <- uniq[n_have >= 2L]
@@ -1138,7 +1149,7 @@ if (any(nzchar(clin_paths))) {
       }, logical(1)))
     }, logical(1))
     if (length(shared)) {
-      add("  (出现在 >= 2 个数据集里的列; 带 * 的在某个数据集里是候选分组列)")
+      add(tk_t("  (出现在 >= 2 个数据集里的列; 带 * 的在某个数据集里是候选分组列)"))
       add(sprintf("  %-34s %s", "column",
                   paste(sprintf(paste0("%-", w, "s"), dsets), collapse = " ")))
       for (cc in shared) {
@@ -1149,71 +1160,71 @@ if (any(nzchar(clin_paths))) {
                     paste(sprintf(paste0("%-", w, "s"), marks), collapse = " ")))
       }
     } else {
-      add("  (没有任何列出现在 2 个以上数据集里)")
+      add(tk_t("  (没有任何列出现在 2 个以上数据集里)"))
     }
     # 数据集专属列只列名字：它们不可能"一个列名走遍所有数据集"
     for (i in seq_len(n_ds)) {
       own <- uniq[n_have == 1L & vapply(uniq, function(cc) cc %in% cols_of[[i]], logical(1))]
       if (!length(own)) next
       own <- ifelse(cand_flag[own], paste0(own, " *"), own)
-      add(sprintf("  %s 专属 %d 列: %s", dsets[i], length(own),
+      add(sprintf(tk_t("  %s 专属 %d 列: %s"), dsets[i], length(own),
                   paste(utils::head(own, 8), collapse = ", ")))
-      if (length(own) > 8L) add(sprintf("    ... 另有 %d 列", length(own) - 8L))
+      if (length(own) > 8L) add(sprintf(tk_t("    ... 另有 %d 列"), length(own) - 8L))
     }
-    add("  (* = 该列在至少一个数据集里是候选分组列; Y=该数据集有这列; ?=该数据集未提供临床表;")
-    add(sprintf("   只出现在部分数据集的列在 %s_clinical.csv 里带 \"<数据集>::\" 前缀)", OPT$prefix))
-    add("  提示: 即使同一列名在各数据集都有，取值词表也常常不同，")
-    add("        必须逐数据集核对后再决定是否统一映射。")
+    add(tk_t("  (* = 该列在至少一个数据集里是候选分组列; Y=该数据集有这列; ?=该数据集未提供临床表;"))
+    add(sprintf(tk_t("   只出现在部分数据集的列在 %s_clinical.csv 里带 \"<数据集>::\" 前缀)"), OPT$prefix))
+    add(tk_t("  提示: 即使同一列名在各数据集都有，取值词表也常常不同，"))
+    add(tk_t("        必须逐数据集核对后再决定是否统一映射。"))
   } else {
-    add("  (没有任何数据集提供临床表)")
+    add(tk_t("  (没有任何数据集提供临床表)"))
   }
   add("")
   if (is.null(group)) {
-    add("---------------- 统一分组: 尚未提供 ----------------")
-    add("  跑 02 步之前必须先补上。三条路:")
-    add("   A) 用 03b 重导出分组表 (复用已合并的矩阵，不重算 ComBat):")
+    add(tk_t("---------------- 统一分组: 尚未提供 ----------------"))
+    add(tk_t("  跑 02 步之前必须先补上。三条路:"))
+    add(tk_t("   A) 用 03b 重导出分组表 (复用已合并的矩阵，不重算 ComBat):"))
     add("      03b_merge_from_geo.R --stage=group \\")
-    add("        --group_cols='<数据集1的列>;<数据集2的列>' \\")
-    add("        --group_maps='<取值A>=case,<取值B>=control;<同理>'")
-    add("   B) 直接用合并临床表的某一列:")
+    add(tk_t("        --group_cols='<数据集1的列>;<数据集2的列>' \\"))
+    add(tk_t("        --group_maps='<取值A>=case,<取值B>=control;<同理>'"))
+    add(tk_t("   B) 直接用合并临床表的某一列:"))
     add(sprintf("      02_deg_plots.R --expr=%s_merged.csv --clinical=%s_clinical.csv \\",
                 OPT$prefix, OPT$prefix))
-    add("        --group_from=<列名> [--group_regex=<re>] [--group_keep=A,B]")
-    add("   C) 让用户直接给一张他自己的分组表 (两列 样本名,分组):")
-    add(sprintf("      可直接填 %s_group_template.csv，或提供他手上的表 -> --group_file=<表>",
+    add(tk_t("        --group_from=<列名> [--group_regex=<re>] [--group_keep=A,B]"))
+    add(tk_t("   C) 让用户直接给一张他自己的分组表 (两列 样本名,分组):"))
+    add(sprintf(tk_t("      可直接填 %s_group_template.csv，或提供他手上的表 -> --group_file=<表>"),
                 OPT$prefix))
   } else {
-    add("---------------- 统一分组 (合并时已提供) ----------------")
+    add(tk_t("---------------- 统一分组 (合并时已提供) ----------------"))
     tb <- table(group)
-    for (nm in names(tb)) add(sprintf("  %-24s %5d 个样本", nm, as.integer(tb[[nm]])))
-    if (any(is.na(group))) add(sprintf("  %-24s %5d 个样本", "(未分组)", sum(is.na(group))))
-    add("  对照上文每个候选列后面的 \"-> 分组名\" 即可核对映射是否符合预期。")
-    add("  ! 该分组同时被用作 ComBat 的 mod=~group。若换一个分组做差异分析，")
-    add("    批次矫正本身不必重算，但要让用户知道 ComBat 保护的仍是原分组。")
+    for (nm in names(tb)) add(sprintf(tk_t("  %-24s %5d 个样本"), nm, as.integer(tb[[nm]])))
+    if (any(is.na(group))) add(sprintf(tk_t("  %-24s %5d 个样本"), tk_t("(未分组)"), sum(is.na(group))))
+    add(tk_t("  对照上文每个候选列后面的 \"-> 分组名\" 即可核对映射是否符合预期。"))
+    add(tk_t("  ! 该分组同时被用作 ComBat 的 mod=~group。若换一个分组做差异分析，"))
+    add(tk_t("    批次矫正本身不必重算，但要让用户知道 ComBat 保护的仍是原分组。"))
   }
   add("")
-  add("---------------- 下一步 ----------------")
-  add("  A) 用统一分组做差异分析:")
-  add(sprintf("     02_deg_plots.R --expr=%s_merged.csv --group_file=%s_group.csv --contrast=<组2>-<组1>",
+  add(tk_t("---------------- 下一步 ----------------"))
+  add(tk_t("  A) 用统一分组做差异分析:"))
+  add(sprintf(tk_t("     02_deg_plots.R --expr=%s_merged.csv --group_file=%s_group.csv --contrast=<组2>-<组1>"),
               OPT$prefix, OPT$prefix))
-  add("  B) 换一个分组 (不重算批次矫正): 03b_merge_from_geo.R --stage=group ...")
-  add(sprintf("  C) 直接用合并临床表某列: 02_deg_plots.R --clinical=%s_clinical.csv --group_from=<列>",
+  add(tk_t("  B) 换一个分组 (不重算批次矫正): 03b_merge_from_geo.R --stage=group ..."))
+  add(sprintf(tk_t("  C) 直接用合并临床表某列: 02_deg_plots.R --clinical=%s_clinical.csv --group_from=<列>"),
               OPT$prefix))
-  add("  D) 用户自己给的分组表 (两列 样本名,分组; 表头可有可无):")
-  add(sprintf("     02_deg_plots.R --expr=%s_merged.csv --group_file=<用户的分组表> --contrast=<组2>-<组1>",
+  add(tk_t("  D) 用户自己给的分组表 (两列 样本名,分组; 表头可有可无):"))
+  add(sprintf(tk_t("     02_deg_plots.R --expr=%s_merged.csv --group_file=<用户的分组表> --contrast=<组2>-<组1>"),
               OPT$prefix))
-  add(sprintf("     可直接让他填 %s_group_template.csv (全部样本已列好)，", OPT$prefix))
-  add("     或提供他手上已有的表。样本名要与合并矩阵列名一致；")
-  add("     没覆盖到的样本会被 02 步自动剔除 (不是错误)。")
-  add("     合并阶段也能用: 03_merge_batches.R --group_file=<用户的分组表>，")
-  add("     这样 ComBat 的 mod 会跟着保护这个分组。")
+  add(sprintf(tk_t("     可直接让他填 %s_group_template.csv (全部样本已列好)，"), OPT$prefix))
+  add(tk_t("     或提供他手上已有的表。样本名要与合并矩阵列名一致；"))
+  add(tk_t("     没覆盖到的样本会被 02 步自动剔除 (不是错误)。"))
+  add(tk_t("     合并阶段也能用: 03_merge_batches.R --group_file=<用户的分组表>，"))
+  add(tk_t("     这样 ComBat 的 mod 会跟着保护这个分组。"))
   add(strrep("=", W))
   writeLines(L, gf_out)
 
-  msg("  合并临床表  : ", basename(cf_out), " (", nrow(cdf), " 样本 x ", ncol(cdf), " 列)")
-  msg("  分组候选报告: ", basename(gf_out))
-  msg("  ! 分组是生物学判断: 跑 02 步之前必须把这两份文件交给用户，")
-  msg("    让他确认用哪一列、哪些取值算 case/control、对比方向。")
+  msg(tk_t("  合并临床表  : "), basename(cf_out), " (", nrow(cdf), tk_t(" 样本 x "), ncol(cdf), tk_t(" 列)"))
+  msg(tk_t("  分组候选报告: "), basename(gf_out))
+  msg(tk_t("  ! 分组是生物学判断: 跑 02 步之前必须把这两份文件交给用户，"))
+  msg(tk_t("    让他确认用哪一列、哪些取值算 case/control、对比方向。"))
 }
 
 # 批次统计
@@ -1232,48 +1243,48 @@ write.csv(bstat, file.path(OPT$dir, paste0(OPT$prefix, "_batch_stats.csv")), row
 # 在表里表现为 "p=   0" 这种多余空白。
 fmt_p <- function(p) if (is.null(p) || !is.finite(p)) "NA" else sprintf("%.3g", p)
 lbl <- sprintf("  %-16s %8d %8d  %s", dsets, n_gene_used, ds_counts, pre_actions)
-stp <- sprintf("  前 %d 个数据集交集: %d 个基因", seq_len(n_ds), common_steps)
+stp <- sprintf(tk_t("  前 %d 个数据集交集: %d 个基因"), seq_len(n_ds), common_steps)
 # 批次统计表手工排版: 默认 print() 在 80 列控制台上会折成两段
 stat_hdr <- sprintf("  %-16s %6s  %-9s %-9s %-9s | %-9s %-9s %s",
                     "batch", "n", "mean", "median", "sd", "mean", "median", "sd")
 stat_sub <- sprintf("  %-16s %6s  %-9s %-9s %-9s | %-9s %-9s %s",
-                    "", "", "(矫正前)", "", "", "(矫正后)", "", "")
+                    "", "", tk_t("(矫正前)"), "", "", tk_t("(矫正后)"), "", "")
 stat_rows <- sprintf("  %-16s %6d  %-9.3f %-9.3f %-9.3f | %-9.3f %-9.3f %.3f",
                      bstat$batch, bstat$n_sample,
                      bstat$mean_before, bstat$median_before, bstat$sd_before,
                      bstat$mean_after,  bstat$median_after,  bstat$sd_after)
 rep_lines <- c(
-  "多数据集合并 - 基因匹配与批次报告",
+  tk_t("多数据集合并 - 基因匹配与批次报告"),
   strrep("=", 68),
-  sprintf("生成时间              : %s", format(Sys.time())),
-  sprintf("合并策略              : %s", OPT$match),
-  sprintf("基因名大小写          : %s", OPT$gene_case),
-  sprintf("批次矫正方法          : %s", OPT$method),
-  sprintf("  ComBat 参数         : par.prior=%s, mean.only=%s, ref=%s",
-          OPT$combat_prior, OPT$combat_mean_only, ifelse(is.null(ref_batch), "无", ref_batch)),
-  sprintf("  ComBat 保护生物变异 : %s", if (is.null(combat_mod)) "否 (mod=NULL)" else "是 (mod=~group)"),
+  sprintf(tk_t("生成时间              : %s"), format(Sys.time())),
+  sprintf(tk_t("合并策略              : %s"), OPT$match),
+  sprintf(tk_t("基因名大小写          : %s"), OPT$gene_case),
+  sprintf(tk_t("批次矫正方法          : %s"), OPT$method),
+  sprintf(tk_t("  ComBat 参数         : par.prior=%s, mean.only=%s, ref=%s"),
+          OPT$combat_prior, OPT$combat_mean_only, ifelse(is.null(ref_batch), tk_t("无"), ref_batch)),
+  sprintf(tk_t("  ComBat 保护生物变异 : %s"), if (is.null(combat_mod)) tk_t("否 (mod=NULL)") else tk_t("是 (mod=~group)")),
   "",
-  sprintf("  %-16s %8s %8s  %s", "数据集", "基因数", "样本数", "预处理"),
+  sprintf("  %-16s %8s %8s  %s", tk_t("数据集"), tk_t("基因数"), tk_t("样本数"), tk_t("预处理")),
   sprintf("  %-16s %8s %8s  %s", strrep("-", 16), strrep("-", 8), strrep("-", 8), strrep("-", 44)),
   lbl,
   "",
-  "逐级交集 (保持第 1 个数据集的基因顺序):",
+  tk_t("逐级交集 (保持第 1 个数据集的基因顺序):"),
   stp,
   "",
-  sprintf("最终共同基因          : %d", length(common)),
-  sprintf("最终使用基因          : %d (--match=%s)", length(genes_final), OPT$match),
-  sprintf("合并矩阵规模          : %d 基因 x %d 样本", nrow(merged), ncol(merged)),
-  sprintf("批次数                : %d (%s)", nlevels(batch), paste(levels(batch), collapse = ", ")),
+  sprintf(tk_t("最终共同基因          : %d"), length(common)),
+  sprintf(tk_t("最终使用基因          : %d (--match=%s)"), length(genes_final), OPT$match),
+  sprintf(tk_t("合并矩阵规模          : %d 基因 x %d 样本"), nrow(merged), ncol(merged)),
+  sprintf(tk_t("批次数                : %d (%s)"), nlevels(batch), paste(levels(batch), collapse = ", ")),
   "",
-  "基因名大小写敏感性:",
-  if (is.na(upper_gain)) "  未扫描 (--toupper_scan=FALSE 或已是 --gene_case=upper)"
-  else sprintf("  当前大小写交集 = %d；统一为大写后 = %d (%+d)",
+  tk_t("基因名大小写敏感性:"),
+  if (is.na(upper_gain)) tk_t("  未扫描 (--toupper_scan=FALSE 或已是 --gene_case=upper)")
+  else sprintf(tk_t("  当前大小写交集 = %d；统一为大写后 = %d (%+d)"),
                length(common), length(common) + upper_gain, upper_gain),
   if (!is.na(upper_gain) && upper_gain > 0)
-    "  -> 数据集跨平台(RNA-seq 与芯片混用)时建议加 --gene_case=upper 以保留更多基因" else "",
+    tk_t("  -> 数据集跨平台(RNA-seq 与芯片混用)时建议加 --gene_case=upper 以保留更多基因") else "",
   "",
-  "批次效应量化 (批次对主成分解释的方差比例, ANOVA by batch):",
-  sprintf("  %-5s  %-18s %s", "", "矫正前", "矫正后"),
+  tk_t("批次效应量化 (批次对主成分解释的方差比例, ANOVA by batch):"),
+  sprintf("  %-5s  %-18s %s", "", tk_t("矫正前"), tk_t("矫正后")),
   sprintf("  %-5s  %-18s %s", "PC1",
           sprintf("%.1f%% (p=%s)", 100 * r2_b[1, 1], fmt_p(r2_b[1, 2])),
           sprintf("%.1f%% (p=%s)", 100 * r2_a[1, 1], fmt_p(r2_a[1, 2]))),
@@ -1281,29 +1292,29 @@ rep_lines <- c(
           sprintf("%.1f%% (p=%s)", 100 * r2_b[2, 1], fmt_p(r2_b[2, 2])),
           sprintf("%.1f%% (p=%s)", 100 * r2_a[2, 1], fmt_p(r2_a[2, 2]))),
   "",
-  "批次统计 (各批次全部基因的均值/中位数/sd; 矫正后应彼此接近):",
+  tk_t("批次统计 (各批次全部基因的均值/中位数/sd; 矫正后应彼此接近):"),
   stat_hdr, stat_sub, stat_rows,
   "",
-  "下一步:",
-  sprintf("  bash run_geo.sh 02_deg_plots.R --expr=%s_merged.csv --group_file=<分组文件> --contrast=<组2>-<组1>",
+  tk_t("下一步:"),
+  sprintf(tk_t("  bash run_geo.sh 02_deg_plots.R --expr=%s_merged.csv --group_file=<分组文件> --contrast=<组2>-<组1>"),
           OPT$prefix),
-  sprintf("  分组文件可用 %s_group.csv / %s_group_template.csv，或用户自己的分组表",
+  sprintf(tk_t("  分组文件可用 %s_group.csv / %s_group_template.csv，或用户自己的分组表"),
           OPT$prefix, OPT$prefix)
 )
 if (!is.null(clinical)) {
   rep_lines <- c(rep_lines,
     "",
-    "临床信息 (供用户确定差异分析的分组):",
-    sprintf("  %s_clinical.csv            合并临床表 (样本名为行名, 02 步 --clinical= 可直接读)",
+    tk_t("临床信息 (供用户确定差异分析的分组):"),
+    sprintf(tk_t("  %s_clinical.csv            合并临床表 (样本名为行名, 02 步 --clinical= 可直接读)"),
             OPT$prefix),
-    sprintf("  %s_grouping_candidates.txt 各数据集候选分组列与取值, 交给用户选分组",
+    sprintf(tk_t("  %s_grouping_candidates.txt 各数据集候选分组列与取值, 交给用户选分组"),
             OPT$prefix))
 }
 if (is.null(group)) {
   rep_lines <- c(rep_lines,
     "",
-    "!! 尚未提供分组: 做差异分析(02 步)之前必须向用户索要分组,",
-    "   把上面的临床表与候选报告交给他, 不要自行决定。")
+    tk_t("!! 尚未提供分组: 做差异分析(02 步)之前必须向用户索要分组,"),
+    tk_t("   把上面的临床表与候选报告交给他, 不要自行决定。"))
 }
 writeLines(rep_lines, file.path(OPT$dir, paste0(OPT$prefix, "_overlap_report.txt")))
 
@@ -1311,29 +1322,30 @@ save(merged, merged_raw, merged_combat, merged_quantile, batch, group, meta,
      clinical, pca_before, pca_after, dsets, ds_counts, inputs, OPT,
      file = file.path(OPT$dir, paste0(OPT$prefix, ".RData")))
 
-cat("\n================ 第三步完成 ================\n")
-cat("合并矩阵    : ", nrow(merged), " 基因 x ", ncol(merged), " 样本\n", sep = "")
-cat("批次数      : ", nlevels(batch), " -> ", paste(levels(batch), collapse = ", "), "\n", sep = "")
-cat("矫正方法    : ", OPT$method, "\n", sep = "")
-cat("主产物      : ", file.path(OPT$dir, paste0(OPT$prefix, "_merged.csv")), "\n", sep = "")
-cat("样本批次映射: ", file.path(OPT$dir, paste0(OPT$prefix, "_batch_map.csv")), " (先核对这张表)\n", sep = "")
-cat("分组模板    : ", file.path(OPT$dir, paste0(OPT$prefix, "_group_template.csv")),
-    " (用户可直接填, 或改用自己的分组表)\n", sep = "")
-cat("匹配报告    : ", file.path(OPT$dir, paste0(OPT$prefix, "_overlap_report.txt")), "\n", sep = "")
+cat(tk_t("\n================ 第三步完成 ================\n"))
+cat(tk_t("合并矩阵    : "), nrow(merged), tk_t(" 基因 x "), ncol(merged), tk_t(" 样本\n"), sep = "")
+cat(tk_t("批次数      : "), nlevels(batch), " -> ", paste(levels(batch), collapse = ", "), "\n", sep = "")
+cat(tk_t("矫正方法    : "), OPT$method, "\n", sep = "")
+cat(tk_t("主产物      : "), file.path(OPT$dir, paste0(OPT$prefix, "_merged.csv")), "\n", sep = "")
+cat(tk_t("样本批次映射: "), file.path(OPT$dir, paste0(OPT$prefix, "_batch_map.csv")), tk_t(" (先核对这张表)\n"), sep = "")
+cat(tk_t("分组模板    : "), file.path(OPT$dir, paste0(OPT$prefix, "_group_template.csv")),
+    tk_t(" (用户可直接填, 或改用自己的分组表)\n"), sep = "")
+cat(tk_t("匹配报告    : "), file.path(OPT$dir, paste0(OPT$prefix, "_overlap_report.txt")), "\n", sep = "")
 if (!is.null(clinical)) {
-  cat("合并临床表  : ", cf_out, "\n", sep = "")
-  cat("分组候选报告: ", gf_out, "\n", sep = "")
+  cat(tk_t("合并临床表  : "), cf_out, "\n", sep = "")
+  cat(tk_t("分组候选报告: "), gf_out, "\n", sep = "")
 }
-cat("\n下一步 (第二步，分组须由用户指定):\n")
-cat("  bash run_geo.sh 02_deg_plots.R --expr=", OPT$prefix, "_merged.csv ",
-    "--group_file=<分组文件> --contrast=<组2>-<组1>\n", sep = "")
-cat("\n!! 不要自行决定分组:\n")
+cat(tk_t("\n下一步 (第二步，分组须由用户指定):\n"))
+cat(tk_t("  bash run_geo.sh 02_deg_plots.R --expr="), OPT$prefix, "_merged.csv ",
+    tk_t("--group_file=<分组文件> --contrast=<组2>-<组1>\n"), sep = "")
+cat(tk_t("\n!! 不要自行决定分组:\n"))
 if (!is.null(clinical)) {
-  cat("   把 ", basename(cf_out), " 与 ", basename(gf_out), " 交给用户,\n", sep = "")
-  cat("   让他确认 ①用哪一列 ②哪些取值算 case/control ③对比方向；\n", sep = "")
+  cat(tk_t("   把 "), basename(cf_out), tk_t(" 与 "), basename(gf_out), tk_t(" 交给用户,\n"), sep = "")
+  cat(tk_t("   让他确认 ①用哪一列 ②哪些取值算 case/control ③对比方向；\n"), sep = "")
 } else {
-  cat("   先向用户索要分组（本次没传 --clinical_files，没有临床表可参考）；\n", sep = "")
+  cat(tk_t("   先向用户索要分组（本次没传 --clinical_files，没有临床表可参考）；\n"), sep = "")
 }
-cat("   或者让他直接给一张自己的分组表（两列 样本名,分组;\n")
-cat("   可填 ", OPT$prefix, "_group_template.csv）-> 02 步 --group_file=，\n", sep = "")
-cat("   样本名与矩阵列名一致即可，未覆盖的样本会被 02 步自动剔除。\n")
+cat(tk_t("   或者让他直接给一张自己的分组表（两列 样本名,分组;\n"))
+cat(tk_t("   可填 "), OPT$prefix, tk_t("_group_template.csv）-> 02 步 --group_file=，\n"), sep = "")
+cat(tk_t("   样本名与矩阵列名一致即可，未覆盖的样本会被 02 步自动剔除。\n"))
+

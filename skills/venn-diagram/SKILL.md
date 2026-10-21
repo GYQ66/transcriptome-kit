@@ -1,8 +1,14 @@
 ---
 name: venn-diagram
-description: 韦恩图（Venn / 欧拉图）绘制与美化出图，基于 VennDiagram::venn.diagram，版式对齐参考代码 venn.R（scaled=FALSE、圈外标签、半透明填充、圈内数字）。支持 2~5 个集合：集合可从纯文本基因列表（.txt 每行一个/逗号分隔）或表格（.csv/.tsv 按列取、按分组列拆 UP/DOWN）读入，自动把集合大小写进标签，自动算留白避免圈外标签被裁，可导出各区交集基因清单。可输出 pdf/png/tiff/svg，控制画布尺寸、dpi、透明背景、配色（内置参考紫橙等 4 套调色板）、透明度、线宽线型、圈内外字号、标签角度与距离、百分比显示、标题等。当用户提到 韦恩图、veen图、venn图、Venn、韦恩、交集图、共同基因、共有/特有基因、重叠基因、venn.diagram、VennDiagram、两组/三组/四组/五组交集、画个圈图、重叠区域韦恩 等需求时使用。
-agent_created: true
+description: 韦恩图（Venn / 欧拉图）绘制与美化出图，基于 VennDiagram::venn.diagram，版式对齐参考代码 venn.R（scaled=FALSE、圈外标签、半透明填充、圈内数字）。支持 2~5 个集合：集合可从纯文本基因列表（.txt 每行一个/逗号分隔）或表格（.csv/.tsv 按列取、按分组列拆 UP/DOWN）读入，自动把集合大小写进标签，自动算留白避免圈外标签被裁，可导出各区交集基因清单。可输出 pdf/png/tiff/svg，控制画布尺寸、dpi、透明背景、配色（内置参考紫橙等 4 套调色板）、透明度、线宽线型、圈内外字号、标签角度与距离、百分比显示、标题等。当用户提到 韦恩图、veen图、venn图、Venn、韦恩、交集图、共同基因、共有/特有基因、重叠基因、venn.diagram、VennDiagram、两组/三组/四组/五组交集、画个圈图、重叠区域韦恩 等需求时使用。 Plot two to five gene sets and export intersections after confirming display labels.
+metadata:
+  agent_created: true
 ---
+
+[简体中文](SKILL.md) | [English](SKILL.en.md)
+
+按用户语言选择本文件或英文版；运行提示使用 `--lang=zh|en`（R 使用等号形式）。样本和临床原始值保持原样。
+
 
 # Venn 图：绘制 + 美化（2~5 个集合）
 
