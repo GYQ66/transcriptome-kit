@@ -1,0 +1,25 @@
+name: Python validation
+
+on:
+  push:
+    branches: [main, maintenance/**]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run Python tests
+        run: python -m unittest discover -v
+      - name: Run GEO guide tests
+        run: python -m unittest discover -s skills/geo-data-guide/tests -v
+      - name: Compile Python sources
+        run: python -m compileall -q check_env.py install.py skills tests
