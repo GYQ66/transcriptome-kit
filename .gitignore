@@ -22,6 +22,9 @@ tmp/pdfs/
 __pycache__/
 *.pyc
 
+# Local third-party reference repo snapshots (not tracked in Git)
+免疫浸润/
+
 # Local credentials (examples may be published)
 .env
 .env.*

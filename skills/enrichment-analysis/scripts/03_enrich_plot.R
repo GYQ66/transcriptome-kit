@@ -38,7 +38,9 @@ t0 <- Sys.time()
   stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
        "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
 }
-source(.find_lib())
+source(.find_lib(), encoding = "UTF-8")
+.lolli_lib <- file.path(dirname(.find_lib()), "lib_enrich_lollipop.R")
+if (file.exists(.lolli_lib)) source(.lolli_lib, encoding = "UTF-8")
 
 USAGE <- '
 03_enrich_plot.R —— 富集结果美化主图（gground + ggprism 版式）
@@ -105,6 +107,15 @@ USAGE <- '
   --title=                图标题，默认无（参考代码无标题）
   --out=                  输出文件路径（不含扩展名），默认 <in_dir>/<prefix>_enrich_<direction>
 
+GO / KEGG 分开版高颜值棒棒糖图（默认与合并美化主图同时输出）：
+  --lollipop=TRUE         是否同时输出单独的 GO（BP/CC/MF 分面）与 KEGG 棒棒糖图（默认 TRUE）
+  --lollipop_only=FALSE   仅输出单独 GO / KEGG 棒棒糖图（纯 ggplot2，不依赖 gground/ggprism）
+  --lollipop_x=generatio  棒棒糖图横轴：generatio（默认，缺 GeneRatio 时自动退回 log10padj）| log10padj
+  --lollipop_go_top=8     GO 棒棒糖图每个本体（BP/CC/MF）最多展示条数（默认 8）
+  --lollipop_kegg_top=15  KEGG 棒棒糖图最多展示条数（默认 15）
+  --lollipop_wrap=52      通路名称自动折行字符数（默认 52）
+  --lollipop_width=9.5    棒棒糖图画布宽度（英寸，默认 9.5；高度随条数自适应）
+
 示例：
   bash run_enrich.sh 03_enrich_plot.R --in_dir=./enrich --prefix=GSE62452_T --direction=all
 '
@@ -148,6 +159,16 @@ func_csv   <- oa(opt, "func_csv", NULL)
 category   <- oa(opt, "category", NULL)
 use_rep    <- oa_lgl(opt, "use_representative", TRUE)
 title      <- oa(opt, "title", NULL)
+do_lollipop      <- oa_lgl(opt, "lollipop", TRUE)
+lollipop_only    <- oa_lgl(opt, "lollipop_only", FALSE)
+lollipop_x       <- tolower(oa(opt, "lollipop_x", "generatio"))
+lollipop_go_top  <- oa_num(opt, "lollipop_go_top", 8)
+lollipop_kegg_top<- oa_num(opt, "lollipop_kegg_top", 15)
+lollipop_wrap    <- oa_num(opt, "lollipop_wrap", 52)
+lollipop_width   <- oa_num(opt, "lollipop_width", 9.5)
+if (!lollipop_x %in% c("generatio", "log10padj")) {
+  stop("--lollipop_x 只能是 generatio 或 log10padj，收到：", lollipop_x, call. = FALSE)
+}
 out_base  <- oa(opt, "out", NULL)
 if (is.null(out_base) || !nzchar(out_base)) {
   if (!is.null(category) && nzchar(category)) {
@@ -209,14 +230,16 @@ if (mode == "even") {
   }
 }
 
-for (p in c("ggplot2", "gground", "ggprism", "dplyr")) {
+need_pkgs <- if (lollipop_only) c("ggplot2") else c("ggplot2", "gground", "ggprism", "dplyr")
+for (p in need_pkgs) {
   if (!requireNamespace(p, quietly = TRUE)) {
     stop("缺少 R 包：", p, "\n  gground 的安装方式：devtools::install_github(\"dxsbiocc/gground\")",
          call. = FALSE)
   }
 }
 suppressPackageStartupMessages({
-  library(ggplot2); library(gground); library(ggprism); library(dplyr)
+  library(ggplot2)
+  if (!lollipop_only) { library(gground); library(ggprism); library(dplyr) }
 })
 
 ## ---- 读入各张表 -----------------------------------------------------------
@@ -258,15 +281,15 @@ if (!length(parts)) {
   stop("没有读到任何富集表。请先跑 01_enrich_ora.R，或检查 --prefix / --direction / --db。",
        call. = FALSE)
 }
-dat <- do.call(rbind, lapply(parts, function(d) {
-  d[, intersect(c("ONTOLOGY", "ID", "Description", "pvalue", "p.adjust", "qvalue",
-                  "geneID", "geneName", "Count"), names(d)), drop = FALSE]
-}))
-
-## 补齐可能缺的列
-for (cc in c("pvalue", "p.adjust", "qvalue", "Count", "geneName", "geneID", "ID")) {
-  if (!cc %in% names(dat)) dat[[cc]] <- NA
+.std_cols <- c("ONTOLOGY", "ID", "Description", "GeneRatio", "pvalue", "p.adjust", "qvalue",
+               "geneID", "geneName", "Count")
+.bind_enrich_parts <- function(parts_list) {
+  do.call(rbind, lapply(parts_list, function(d) {
+    for (cc in setdiff(.std_cols, names(d))) d[[cc]] <- NA
+    d[, .std_cols, drop = FALSE]
+  }))
 }
+dat <- .bind_enrich_parts(parts)
 dat$p.adjust <- suppressWarnings(as.numeric(dat$p.adjust))
 dat$pvalue   <- suppressWarnings(as.numeric(dat$pvalue))
 dat$qvalue   <- suppressWarnings(as.numeric(dat$qvalue))
@@ -357,17 +380,13 @@ if (!length(cats_present) && nrow(dat)) {
   dat$ONTOLOGY <- rep(dbs, length.out = nrow(dat))
   cats_present <- unique(dat$ONTOLOGY)
 }
+fell_back_unfiltered <- FALSE
 if (!length(cats_present)) {
+  fell_back_unfiltered <- TRUE
   note("⚠ ", fig_filter, " <= ", fig_thr, " 之后一条都不剩。")
   note("  -> 自动退化为不筛选，用全部条目出图。如果这不是你要的，",
        "请放宽 --fig_thr 或改 --fig_filter=none。")
-  dat <- do.call(rbind, lapply(parts, function(d) {
-    d[, intersect(c("ONTOLOGY", "ID", "Description", "pvalue", "p.adjust", "qvalue",
-                    "geneID", "geneName", "Count"), names(d)), drop = FALSE]
-  }))
-  for (cc in c("pvalue", "p.adjust", "qvalue", "Count", "geneName", "geneID", "ID")) {
-    if (!cc %in% names(dat)) dat[[cc]] <- NA
-  }
+  dat <- .bind_enrich_parts(parts)
   dat$p.adjust <- suppressWarnings(as.numeric(dat$p.adjust))
   dat$Count <- suppressWarnings(as.numeric(dat$Count))
   dat$ONTOLOGY <- as.character(dat$ONTOLOGY)
@@ -386,13 +405,9 @@ if (!length(cats_present)) {
 }
 if (!nrow(dat)) stop("过滤后没有任何条目，无法出图。", call. = FALSE)
 
-## ---- 挑条目 -----------------------------------------------------------------
-## even（默认，2026-09-25 起）：均衡配额。总条数固定 --even_total（默认 20），
-##   在实际出现的分类间平均分（BP/CC/MF/KEGG 四类齐全时各 5 条）；某分类库存
-##   不足配额时，富余名额按 BP→CC→MF→KEGG 顺序轮转匀给还有存货的分类。
-## per_ontology：每个分类各取 p.adjust 最小的前 N 条（参考代码行为）；
-## global：全库按 p.adjust 排名取前 N 条。
-## --top=0 表示不限制条数（配合 --category 用，仅 per_ontology/global 生效）。
+## ---- 挑条目与绘制合并美化主图 -----------------------------------------------
+sel <- NULL
+if (!lollipop_only) {
 cat_canon <- c(intersect(c("BP", "CC", "MF", "KEGG"), cats_present),
                sort(setdiff(cats_present, c("BP", "CC", "MF", "KEGG"))))
 take <- function(d) if (top_n > 0) head(d, top_n) else d
@@ -498,8 +513,12 @@ extra <- setdiff(unique(sel$ONTOLOGY), canon)
 ord_lv <- rev(c(intersect(canon, unique(sel$ONTOLOGY)), sort(extra)))
 sel$ONTOLOGY <- factor(sel$ONTOLOGY, levels = ord_lv)
 sel <- sel[order(sel$ONTOLOGY, sel$p.adjust, -sel$Count), , drop = FALSE]
-sel$Description <- factor(sel$Description, levels = unique(sel$Description))
 sel <- tibble::rowid_to_column(sel, "index")
+sel$.row_key <- factor(sel$index, levels = sel$index)
+## 安全 -log10(p.adjust)：防止 p.adjust == 0 产生 Inf 导致坐标轴崩溃
+.pos_p <- sel$p.adjust[is.finite(sel$p.adjust) & sel$p.adjust > 0]
+.p_floor <- if (length(.pos_p)) min(min(.pos_p) / 10, 1e-300) else 1e-300
+sel$neg_log10_padj <- -log10(pmax(sel$p.adjust, .p_floor))
 
 note("")
 note(sprintf("入选 %d 条（%s）：", nrow(sel),
@@ -517,7 +536,7 @@ sel_out <- as.data.frame(sel)
 cols_out <- c("index", "ONTOLOGY", "func_cat", "func_sub", "ID", "Description",
               "p.adjust", "Count", "geneName")
 write_csv_out(sel_out[, intersect(cols_out, names(sel_out)), drop = FALSE],
-              paste0(out_base, "_selected_terms.csv"))
+              paste0(out_base, "_selected_terms.csv"), row_names = FALSE)
 
 ## 基因名太长时会冲出画布：可选截断（默认 0 = 不截，与参考代码一致）
 if (max_genes > 0) {
@@ -534,7 +553,8 @@ if (max_genes > 0) {
 
 ## ---- 版式参数（对齐参考代码）----------------------------------------------
 w <- bar_width                       # 参考代码里的 width <- 0.5
-xaxis_max <- max(-log10(sel$p.adjust)) + 1
+xaxis_max <- max(sel$neg_log10_padj, na.rm = TRUE) + 1
+if (!is.finite(xaxis_max) || xaxis_max <= 0) xaxis_max <- 5
 
 ## 高度自适应：条目多时加高、条目少时收矮，否则文字会挤在一起、柱子又会胖得难看。
 ## ★ 必须在算文字位置之前定下来 —— 基因名要按"一行有多高"来定位。
@@ -647,8 +667,11 @@ note("配色（按分类名绑定）：")
 for (k in names(pal)) note(sprintf("  %-6s %s", k, pal[[k]]))
 
 ## ---- 作图 -----------------------------------------------------------------
-p <- ggplot(sel, aes(x = -log10(.data$p.adjust), y = .data$index, fill = .data$ONTOLOGY)) +
-  geom_round_col(aes(y = .data$Description), width = bar_height, alpha = 0.8) +
+plot_title <- if (fell_back_unfiltered) {
+  paste0(if (!is.null(title) && nzchar(title)) paste0(title, " ") else "", "(UNFILTERED: 0 significant hits)")
+} else title
+p <- ggplot(sel, aes(x = .data$neg_log10_padj, y = .data$index, fill = .data$ONTOLOGY)) +
+  geom_round_col(aes(y = .data$.row_key), width = bar_height, alpha = 0.8) +
   geom_text(aes(x = 0.05, label = .data$Description), hjust = 0, size = 5)
 if (lab_genes) {
   if (gene_pos == "inside") {
@@ -684,7 +707,7 @@ p <- p +
   ## geom_segment 会把标量 aes 按"数据行数"广播，抛
   ## "All aesthetics have length 1, but the data has N rows" 警告。
   annotate("segment", x = 0, y = 0, xend = xaxis_max, yend = 0, linewidth = 1.5) +
-  labs(y = NULL, title = title) +
+  labs(x = "-log10(p.adjust)", y = NULL, title = plot_title) +
   scale_fill_manual(name = "Category", values = pal) +
   scale_colour_manual(values = pal) +
   scale_x_continuous(breaks = seq(0, xaxis_max, x_break),
@@ -703,7 +726,7 @@ for (ext in fmts) {
   f <- paste0(out_base, ".", ext)
   if (ext == "pdf") {
     grDevices::pdf(f, width = width, height = h)
-    print(p); grDevices::dev.off()
+    tryCatch(print(p), finally = grDevices::dev.off())
   } else {
     ggplot2::ggsave(f, p, width = width, height = h, dpi = dpi)
   }
@@ -716,4 +739,108 @@ note("挑法 = ", mode,
      if (mode == "even") paste0("（总 ", as.integer(even_total), " 条均衡配额）")
      else if (top_n > 0) paste0("（前 ", top_n, " 条）") else "（不限条数）",
      if (!is.null(category) && nzchar(category)) paste0("；功能大类 = ", category) else "")
+} ## end if (!lollipop_only)
+
+## ---- 同步输出 GO / KEGG 分开版高颜值棒棒糖图 --------------------------------
+lolli_exported <- list()
+if (do_lollipop || lollipop_only) {
+  note("")
+  note("---- 单独 GO / KEGG 棒棒糖图 ----")
+  lolli_exported <- export_separate_lollipops(
+    dat = dat,
+    out_base = out_base,
+    fmts = fmts,
+    dpi = dpi,
+    go_top = lollipop_go_top,
+    kegg_top = lollipop_kegg_top,
+    x_metric = lollipop_x,
+    wrap_chars = lollipop_wrap,
+    width = lollipop_width,
+    dedup = dedup,
+    direction = direction,
+    category = category,
+    note_fn = note
+  )
+  if (lollipop_only && !length(lolli_exported)) {
+    warning("lollipop_only=TRUE 但当前数据无 GO/KEGG 条目可画，未产出任何棒棒糖图。", call. = FALSE)
+  }
+}
+
+## ---- 导出本步骤最终版可复现代码（仅记录最终成功版本）---------------------
+.tk_repro <- file.path(dirname(.find_lib()), "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  code_file <- paste0(out_base, "_03_plot_code.R")
+  .plot_h_used <- if (!lollipop_only && exists("h")) h else height
+  .plot_secs <- list(
+    list(
+      title = "1. 读取 01_enrich_ora.R 产出的富集结果表",
+      comments = c("仅读取本次实际参与绘图的库（GO / KEGG / GMT）并按 fig_filter 口径过滤"),
+      code = c(
+        "read_if_exists <- function(f) if (file.exists(f)) utils::read.csv(f, check.names = FALSE, stringsAsFactors = FALSE) else NULL",
+        "go_df <- read_if_exists(file.path(params$in_dir, sprintf('%s_GO_%s.csv', params$prefix, params$direction)))",
+        "kegg_df <- read_if_exists(file.path(params$in_dir, sprintf('%s_KEGG_%s.csv', params$prefix, params$direction)))"
+      )
+    )
+  )
+  if (!lollipop_only) {
+    .plot_secs[[length(.plot_secs) + 1L]] <- list(
+      title = "2. 合并美化主图入选条目读取与核对（gground + ggprism）",
+      comments = c("均衡配额模式下固定展示 even_total 条通路，最终入选表已保存至 *_selected_terms.csv"),
+      code = c(
+        "sel_terms <- utils::read.csv(paste0(params$out_base, '_selected_terms.csv'), check.names = FALSE, stringsAsFactors = FALSE)",
+        "stopifnot(nrow(sel_terms) > 0L)"
+      )
+    )
+  }
+  if (length(lolli_exported)) {
+    .lolli_code <- c("lolli_tables <- list()")
+    if (!is.null(lolli_exported$GO)) {
+      .lolli_code <- c(.lolli_code,
+        "lolli_tables$GO <- utils::read.csv(paste0(params$out_base, '_GO_lollipop_terms.csv'), check.names = FALSE, stringsAsFactors = FALSE)"
+      )
+    }
+    if (!is.null(lolli_exported$KEGG)) {
+      .lolli_code <- c(.lolli_code,
+        "lolli_tables$KEGG <- utils::read.csv(paste0(params$out_base, '_KEGG_lollipop_terms.csv'), check.names = FALSE, stringsAsFactors = FALSE)"
+      )
+    }
+    .plot_secs[[length(.plot_secs) + 1L]] <- list(
+      title = "3. 分开版 GO（BP/CC/MF 分面）与 KEGG 高颜值棒棒糖图",
+      comments = c("纯 ggplot2 实现（geom_segment + geom_point 气泡头 + 球内加粗基因数 + -log10(p.adjust) 渐变色带）"),
+      code = .lolli_code
+    )
+  }
+  .plot_outs <- c(
+    if (!lollipop_only) c(paste0(basename(out_base), ".", fmts), paste0(basename(out_base), "_selected_terms.csv")),
+    if (!is.null(lolli_exported$GO)) c(paste0(basename(out_base), "_GO_lollipop.", fmts), paste0(basename(out_base), "_GO_lollipop_terms.csv")),
+    if (!is.null(lolli_exported$KEGG)) c(paste0(basename(out_base), "_KEGG_lollipop.", fmts), paste0(basename(out_base), "_KEGG_lollipop_terms.csv")),
+    basename(code_file)
+  )
+  tk_write_repro_code(
+    out_file = code_file,
+    step_title = if (lollipop_only) "GO / KEGG 分开版高颜值棒棒糖图绘制" else "富集结果可视化（合并美化主图 + GO/KEGG 分开版高颜值棒棒糖图）",
+    skill_name = "enrichment-analysis",
+    script_name = "03_enrich_plot.R",
+    packages = if (lollipop_only) c("ggplot2") else c("ggplot2", "gground", "ggprism", "dplyr"),
+    params = list(
+      in_dir = in_dir, prefix = prefix, direction = direction, db = dbs,
+      mode = mode, even_total = even_total, top = top_n, max_terms = max_terms,
+      fig_filter = fig_filter, fig_thr = fig_thr, dedup_padj = dedup,
+      pal_idx = pal_idx, width = width, height = round(.plot_h_used, 2), format = fmts, dpi = dpi,
+      lollipop = do_lollipop, lollipop_only = lollipop_only, lollipop_x = lollipop_x,
+      lollipop_go_top = lollipop_go_top, lollipop_kegg_top = lollipop_kegg_top,
+      out_base = out_base
+    ),
+    sections = .plot_secs,
+    outputs = .plot_outs,
+    wrapper = "skills/enrichment-analysis/scripts/run_enrich.sh"
+  )
+  note("已记录本步最终版代码：", code_file)
+}
+
 note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")

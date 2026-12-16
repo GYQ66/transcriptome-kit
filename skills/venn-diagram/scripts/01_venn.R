@@ -703,4 +703,93 @@ if (exports) {
   step("  -> ", rf, "  (各区基因清单，分号分隔)")
 }
 
+.tk_repro <- file.path(dirname(dirname(.libpath)), "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  .code_file <- file.path(outdir, paste0(prefix, "_01_venn_code.R"))
+  .venn_table_mode <- !is.null(tabf) && nzchar(tabf) && !length(set_args)
+  .venn_load_code <- if (.venn_table_mode) c(
+    "tab_df <- utils::read.csv(params$table_file, check.names = FALSE, stringsAsFactors = FALSE)",
+    "gcol <- if (!is.null(params$gene_col) && nzchar(params$gene_col)) params$gene_col else names(tab_df)[1]",
+    "sets <- stats::setNames(lapply(params$by_levels, function(lv) {",
+    "  unique(trimws(as.character(tab_df[[gcol]][as.character(tab_df[[params$by_col]]) == lv])))",
+    "}), params$set_names)"
+  ) else c(
+    "read_genes_one <- function(fp, gcol = NULL) {",
+    "  if (grepl(\"\\\\.(csv|tsv)$\", fp, ignore.case = TRUE)) {",
+    "    sep <- if (grepl(\"\\\\.tsv$\", fp, ignore.case = TRUE)) \"\\t\" else \",\"",
+    "    d <- utils::read.delim(fp, sep = sep, check.names = FALSE, stringsAsFactors = FALSE)",
+    "    col_use <- if (!is.null(gcol) && nzchar(gcol) && gcol %in% names(d)) gcol else names(d)[1]",
+    "    return(unique(trimws(as.character(d[[col_use]]))))",
+    "  }",
+    "  unique(trimws(readLines(fp, warn = FALSE)))",
+    "}",
+    "sets <- stats::setNames(lapply(params$set_sources, read_genes_one, gcol = params$gene_col), params$set_names)"
+  )
+  tk_write_repro_code(
+    out_file    = .code_file,
+    step_title  = "多集合基因交集韦恩图绘制",
+    skill_name  = "venn-diagram",
+    script_name = "01_venn.R",
+    packages    = c("VennDiagram", "grid"),
+    params      = list(
+      set_names = names(sets),
+      set_sources = src_names,
+      table_file = tabf,
+      by_col = oa(opt, "by", NULL),
+      by_levels = oa_vec(opt, "by_levels", NULL),
+      gene_col = oa(opt, "gene_col", NULL),
+      set_sizes = vapply(sets, length, integer(1)),
+      formats = formats,
+      width = width, height = height, dpi = dpi,
+      bg = bg_use, margin = margin,
+      fill = fill, cat_col = cat_col, alpha = alpha,
+      export_members = exports,
+      outdir = outdir, prefix = prefix
+    ),
+    sections = list(
+      list(
+        title    = "加载各集合基因列表",
+        comments = c(
+          "按用户最终确认的集合显示名称读取对应基因文件（或长表分组列）并去重，",
+          "保留与出图一致的集合顺序与配色映射。"
+        ),
+        code = .venn_load_code
+      ),
+      list(
+        title    = "绘制韦恩图并按目标画布尺寸导出",
+        comments = c(
+          "通过 grid viewport 显式控制画布留白（margin），避免圈外标签被裁切，",
+          "同步输出指定的 PDF/PNG/TIFF/SVG 格式文件。"
+        ),
+        code = c(
+          "grob <- VennDiagram::venn.diagram(",
+          "  x = sets, filename = NULL, disable.logging = TRUE,",
+          "  fill = params$fill, cat.col = params$cat_col, alpha = params$alpha,",
+          "  scaled = FALSE",
+          ")",
+          "grDevices::pdf(file.path(params$outdir, paste0(params$prefix, \".pdf\")),",
+          "               width = params$width, height = params$height, bg = params$bg)",
+          "tryCatch({",
+          "  grid::grid.newpage()",
+          "  grid::pushViewport(grid::viewport(width = 1 - 2 * params$margin, height = 1 - 2 * params$margin))",
+          "  grid::grid.draw(grob)",
+          "}, finally = grDevices::dev.off())"
+        )
+      )
+    ),
+    outputs = c(
+      written,
+      if (exports) file.path(outdir, paste0(prefix, "_regions.csv")) else character(0),
+      .code_file
+    ),
+    wrapper = "skills/venn-diagram/scripts/run_venn.sh"
+  )
+  step("  -> ", .code_file, "  (本步骤最终可复现代码与注释)")
+}
+
 step("=== 完成：", length(written), " 个文件 ===")

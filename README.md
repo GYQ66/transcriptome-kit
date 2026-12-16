@@ -2,7 +2,7 @@
 
 **GEO 表达数据与临床样本获取、芯片及 bulk RNA-seq counts 分析和下游可视化技能套件**（Agent Skill Suite）。
 
-技能覆盖：**GEO 数据和临床信息指引 → 芯片或 bulk RNA-seq counts 差异分析 → 富集分析（ORA + GSEA + 美化出图）→ MSigDB 通路检索 → KM 生存分析 → WGCNA 共表达 / 蛋白互作网络 → 韦恩图**。
+技能覆盖：**GEO 数据和临床信息指引 → 芯片或 bulk RNA-seq counts 差异分析 → 富集分析（ORA + GSEA + 棒棒糖图/美化主图）→ MSigDB 通路检索 → KM 生存分析 → WGCNA 共表达 / 免疫浸润 / 蛋白互作网络 → 韦恩图**。
 
 每个子技能既可以在总控流程里串联使用，也可以单独拿出来用。
 
@@ -19,6 +19,7 @@
 | 7 | [string-ppi-network](skills/string-ppi-network/SKILL.md) | STRING 蛋白互作网络 | R |
 | 8 | [venn-diagram](skills/venn-diagram/SKILL.md) | 2~5 集合韦恩图与区域交集导出 | R |
 | 9 | [wgcna-analysis](skills/wgcna-analysis/SKILL.md) | 共表达模块、分组与临床关联、候选 hub 和 PDF 图 | R / WGCNA |
+| 10 | [immune-infiltration](skills/immune-infiltration/SKILL.md) | 免疫浸润反卷积与 TME 评分（IOBR / xCell / GSVA / omnideconv）及分组/基因关联出图 | R / IOBR / GSVA |
 
 整体流程与步骤间交接文件见 [总控 SKILL.md](SKILL.md)。
 
@@ -98,7 +99,7 @@ python check_env.py
 
 ```
 [1/3] 检查 R …
-  ✗ 未检测到 R（本套件 6 个技能中有 5 个依赖 R）
+  ✗ 未检测到 R（本套件 10 个技能中有 8 个依赖 R）
 
 R 下载地址（cran）：https://cran.r-project.org/bin/windows/base/
 国内镜像（清华）    ：https://mirrors.tuna.tsinghua.edu.cn/CRAN/bin/windows/base/
@@ -119,8 +120,8 @@ MSigDB GMT 数据（v2026.1.Hs，10 个集合 / 35,361 个基因集）**已内�
 
 - **流水线交接**：geo 差异分析跑完生成 `_for_enrichment.txt` 交接清单，
   富集侧一条 `--geo_dir` 接手，不用手抄参数；`_DEG.csv` 可直接喂 PPI / 韦恩图。
-- **决策留痕**：分组候选报告、KM 决策文件、布局坐标快照、运行参数快照——
-  每一步「为什么这么做」都可回查。
+- **决策与最终代码留痕**：分组候选报告、KM 决策文件、布局坐标快照、运行参数快照——
+  每一步「为什么这么做」都可回查；且每个分析步骤成功完成后自动产出带逐段注释的最终版可复现代码文件（`*_code.R` / `*_prepare_code.py`），只记录最终成功代码，不掺杂中间调试过程。
 - **硬闸门防越权**：分组要用户拍板、韦恩图组名要用户确认、富集出图方式要用户选，
   脚本层面强制停顿，不会悄悄替你做生物学决定。
 - **跨平台包装器**：`run_*.sh` 统一处理 Windows 中文用户名、`LC_ALL` locale 陷阱、

@@ -35,11 +35,14 @@ class WrapperTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'MSYS path conversion')
     def test_merge_inputs_are_converted(self):
         result = self.invoke(ROOT / 'skills/geo-microarray-analysis/scripts/run_geo.sh',
-                             extra=('--inputs=/d/data/a.csv,/d/data/b.csv',))
+                             extra=('--inputs=/d/data/a.csv,/d/data/b.csv', '--batch_file=/d/data/batch.csv'))
         self.assertEqual(result.returncode, 0, result.stderr)
         line = next(x for x in result.stdout.splitlines() if x.startswith('ARG:--inputs='))
         self.assertNotIn('/d/data/', line)
         self.assertIn('d:', line.lower())
+        bline = next(x for x in result.stdout.splitlines() if x.startswith('ARG:--batch_file='))
+        self.assertNotIn('/d/data/', bline)
+        self.assertIn('d:', bline.lower())
 
 
 if __name__ == '__main__':

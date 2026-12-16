@@ -1,26 +1,30 @@
 ---
 name: enrichment-analysis
-description: 基因列表的富集分析与美化出图，四步式：① ORA（GO BP/CC/MF、KEGG、MSigDB 自定义 GMT），输入是给定基因列表；② GSEA，输入是全部基因按 logFC 排序、不做筛选（结果单独用 NES 条形图展示，不进美化主图）；③ 把全部 p<0.05 的通路统计归纳成功能大类（输出排名前 20 大类的表格 <前缀>_func_top20_<方向>.csv 供用户查阅，并做基因重叠去冗余挑代表通路）后，停下让用户选出图方式；④ 出图：默认均衡配额模式（--mode=even）固定 20 条通路、BP/CC/MF/KEGG 平均各分 5 条，某一板块通路数量不够时富余名额自动匀给其他板块；也可按全库排名取前 N 条或只画某个功能方向（这两种旧模式仍受 --max_terms=15 上限约束）。出图用 gground + ggprism 版式（左侧分类圆角色块 + 通路名 + 斜体基因名 + 基因数圆点，右侧 -log10(p.adjust) 圆角柱）。支持人类与小鼠（org.Hs.eg.db / org.Mm.eg.db，KEGG hsa / mmu），可按全部/上调/下调分别出三套结果。当用户提到 GO 富集、KEGG 富集、通路富集、富集分析、富集图、美化富集图、气泡图/条形图富集、GSEA、基因集富集、Hallmark 富集、MSigDB 富集、通路功能分类、通路归纳、通路统计、功能方向、前五类通路、top10 通路、top20 大类、enrichGO、enrichKEGG、clusterProfiler、gground、富集结果表 等需求时使用。
+description: 基因列表的富集分析与美化出图，四步式：① ORA（GO BP/CC/MF、KEGG、MSigDB 自定义 GMT），输入是给定基因列表；② GSEA，输入是全部基因按 logFC 排序、不做筛选（结果单独用 NES 条形图展示，不进美化主图）；③ 把全部 p<0.05 的通路统计归纳成功能大类（输出排名前 20 大类的表格 <前缀>_func_top20_<方向>.csv 供用户查阅，并做基因重叠去冗余挑代表通路）后，停下让用户选出图方式；④ 出图：在输出 GO+KEGG 合并版 gground + ggprism 美化主图（默认均衡配额 `--mode=even` 固定 20 条）的同时，**默认同步输出 GO（BP/CC/MF 分面）与 KEGG 分开版高颜值棒棒糖图**（`*_GO_lollipop.pdf/png` 与 `*_KEGG_lollipop.pdf/png`，纯 ggplot2、支持 `--lollipop_only=TRUE`）。支持人类与小鼠（org.Hs.eg.db / org.Mm.eg.db，KEGG hsa / mmu），可按全部/上调/下调分别出三套结果。当用户提到 GO 富集、KEGG 富集、通路富集、富集分析、富集图、美化富集图、棒棒糖图、lollipop、气泡图/条形图富集、GSEA、基因集富集、Hallmark 富集、MSigDB 富集、通路功能分类、通路归纳、通路统计、功能方向、前五类通路、top10 通路、top20 大类、enrichGO、enrichKEGG、clusterProfiler、gground、富集结果表 等需求时使用。
 agent_created: true
 ---
 
-# 富集分析：ORA（GO / KEGG / MSigDB）+ GSEA + 归纳 + 美化主图
+# 富集分析：指定基因集 ORA（GO / KEGG + 棒棒糖图 & 美化图）与独立全基因 GSEA
 
-## 流程总览（★ 第 3 步必须停下问用户）
+## ★ 硬规则：先分清「指定基因集 ORA」还是「全基因排序 GSEA」
+
+| 场景 | 必须走的路线 | 做什么库 & 出什么图 | 严禁 |
+|---|---|---|---|
+| **指定某一组基因**（差异上调 / 差异下调 / 全部 DEG / WGCNA 单个或多个颜色模块 / 韦恩交集 / 自定义列表） | **只跑 ORA**：`01_enrich_ora.R` →（可选 `04_enrich_summary.R`）→ `03_enrich_plot.R` | **只跑 GO 和/或 KEGG**（不自动附带 GSEA / MSigDB），`03` 同步输出 **GO/KEGG 分开版高颜值棒棒糖图** + **美化主图** | **严禁对指定基因集运行 GSEA**（`02_enrich_gsea.R` 已内置硬闸门拒绝） |
+| **全转录组排序分析**（全部表达基因按 `logFC` / `t` 排序，如 `<前缀>_all.csv`，含正负与无差异基因） | **独立跑 GSEA**：`02_enrich_gsea.R` | 对全基因排序列表跑 GSEA，单独输出 NES 条形图与富集曲线 | **严禁喂入筛选后的 `_DEG.csv`、单向上/下调基因或 WGCNA 模块基因**；GSEA 结果不进 `03` 美化主图 |
+
+## 流程总览（★ 第 3 步归纳后须停下问用户出图偏好）
 
 ```
-上游（可选但最常用）：geo-microarray-analysis 02_deg_plots.R
-        └─ 产出 <前缀>_DEG.csv / <前缀>_all.csv / <前缀>_for_enrichment.txt
-           ↓ 富集侧一条命令接手：--geo_dir=<geo 产物目录>
-0. 先分清 ORA 还是 GSEA（见下表）
-1. 01_enrich_ora.R   出全部被检验条目 + 显著标记        -> 9 张表
-2. 02_enrich_gsea.R  （可选支线）全部基因排序的 GSEA    -> 表 + NES 条形图
-3. 04_enrich_summary.R  把全部 p<0.05 的通路统计归纳成功能方向
-        ★★ 跑完必须停：把报告交给用户，让他选 A 还是 B ★★
-4. 03_enrich_plot.R  按用户的选择出美化主图
-        A) --mode=even（默认）           固定 20 条：BP/CC/MF/KEGG 各 5，不足匀给其他板块
-        B) --func_csv=... --category=... 某个功能方向
-        C) --mode=global --top=10        全库排名前 10（旧挑法，仍可用）
+【路线 A：指定基因集（DEG 上/下调、WGCNA 颜色模块、自定义列表）—— 仅 ORA】
+  1. 01_enrich_ora.R     只跑 GO 和/或 KEGG（--go=FALSE 仅 KEGG；--kegg=none 仅 GO）
+  2. 04_enrich_summary.R （可选）统计归纳功能大类 ★ 跑完停下让用户选出图方式
+  3. 03_enrich_plot.R    同时输出：
+                         • 合并美化主图（gground + ggprism，默认 --mode=even 固定 20 条）
+                         • 分开版高颜值棒棒糖图（*_GO_lollipop.pdf/png + *_KEGG_lollipop.pdf/png）
+
+【路线 B：全转录组排序（仅限全部基因按 logFC 排序的 _all.csv）—— 独立 GSEA】
+  • 02_enrich_gsea.R     单独分析，仅吃全基因排序表 -> *_GSEA_*.csv + *_GSEA_top_NES.pdf/png
 ```
 
 ## ★ 出图条数规则（03 步，2026-09-25 起）
@@ -57,19 +61,23 @@ agent_created: true
 ```bash
 SK="<TOOLKIT>/skills/enrichment-analysis/scripts"
 
-# ① ORA（吃 geo 的 <前缀>_DEG.csv，默认不再二次筛选）
-Rscript --vanilla "$SK/01_enrich_ora.R" \
-  --geo_dir="<geo 的产物目录>" --gmt_sets=H --direction=all,up,down
+# 例 1：对差异上调（或下调）基因做 GO + KEGG，并同步出棒棒糖图 + 美化图（不跑 GSEA）
+bash "$SK/run_enrich.sh" 01_enrich_ora.R \
+  --geo_dir="<geo 产物目录>" --direction=up
+bash "$SK/run_enrich.sh" 03_enrich_plot.R \
+  --in_dir="<geo 产物目录>/enrich" --prefix=<前缀> --direction=up --db=GO,KEGG
 
-# ② GSEA（吃 geo 的 <前缀>_all.csv，即全部基因）
-Rscript --vanilla "$SK/02_enrich_gsea.R" \
-  --geo_dir="<geo 的产物目录>" --gmt_sets=H --plot=TRUE
+# 例 2：对 WGCNA 某个颜色或多个颜色模块做 GO + KEGG，并同步出棒棒糖图 + 美化图（不跑 GSEA）
+bash "$SK/run_enrich.sh" 01_enrich_ora.R \
+  --wgcna_modules="./wgcna_out/wgcna_gene_modules.csv" \
+  --modules=blue,turquoise --wgcna_combine=TRUE \
+  --species=human --outdir=./enrich_wgcna --prefix=wgcna
+bash "$SK/run_enrich.sh" 03_enrich_plot.R \
+  --in_dir=./enrich_wgcna --prefix=wgcna --direction=blue_turquoise --db=GO,KEGG
 
-# ③ 归纳（★ 跑完把 *_func_report.txt 交给用户，等他选 A / B）
-Rscript --vanilla "$SK/04_enrich_summary.R" \
-  --in_dir="<geo 的产物目录>/enrich" --prefix=<前缀> --direction=all,up,down
-
-# ④ 按用户的选择出图（A 或 B，见第三步/第四步）
+# 例 3：独立全基因 GSEA（仅在用户明确要求对全转录组 _all.csv 做排序富集时运行）
+bash "$SK/run_enrich.sh" 02_enrich_gsea.R \
+  --geo_dir="<geo 产物目录>" --gmt_sets=H --plot=TRUE
 ```
 
 `--geo_dir` 会自动做这些事（都在日志的「[geo 交接]」块里逐条打出来，可核对）：
@@ -100,13 +108,14 @@ Rscript --vanilla "$SK/04_enrich_summary.R" \
 
 ## 先分清两条路线（这一步不做对，后面全错）
 
-| | **ORA**（`01_enrich_ora.R`） | **GSEA**（`02_enrich_gsea.R`） |
+| | **指定基因集 ORA**（`01_enrich_ora.R` → `03_enrich_plot.R`） | **独立全基因 GSEA**（`02_enrich_gsea.R`） |
 |---|---|---|
-| 输入 | **已经筛好的基因列表**（显著差异基因） | **全部基因**，按 logFC 排序，**不做任何筛选** |
-| 问的问题 | 这一小撮基因里，哪条通路被**过度代表**？ | 某条通路的基因是否**系统性堆在排序列表两端**？ |
-| 阈值 | 必须给 `--ora_p` / `--ora_logfc` | **没有阈值**，给了也不生效 |
+| 输入 | **选定的基因子集**：差异上调、下调、全部 DEG、WGCNA 单个/多个颜色模块、交集基因、自定义列表 | **全转录组全部表达基因**按 `logFC` 排序（如 `<前缀>_all.csv`，含正负与无差异基因，不做任何筛选） |
+| 问的问题 | 这一组指定基因里，哪些 GO / KEGG 通路被**过度代表**？ | 某条通路的基因是否**系统性富集在全基因排序列表两端**？ |
+| 怎么画 | 同时输出 **GO / KEGG 分开版棒棒糖图** + **美化主图** | 单独输出 **NES 条形图** + 可选富集曲线 |
+| 禁区 | 不要把上万全基因组基因丢进 ORA | **严禁用于指定基因集**（差异上/下调、WGCNA 模块、自定义列表一律由脚本硬闸门拒绝） |
 
-用户在同一个任务里常常两个都要。**默认按这个分岔问清**，不要自己替他把"全部基因"塞进 ORA。
+> **不要默认顺手跑 GSEA**：用户只要分析差异上/下调基因或 WGCNA 颜色模块时，**只跑 `01_enrich_ora.R`（GO 和/或 KEGG）+ `03_enrich_plot.R`（棒棒糖图 + 美化图）**；只有用户明确提出要做全基因排序的 GSEA 且提供全基因差异表（`_all.csv`）时，才单独运行 `02_enrich_gsea.R`。
 
 ## 前置：环境
 
@@ -137,7 +146,7 @@ Rscript --vanilla "$SK/01_enrich_ora.R" <参数...>
 | 1 | `TMP/TEMP/TMPDIR` → 纯 ASCII 目录 | `tempdir()` 在 R 启动时固定；中文用户名会让它变成坏路径 |
 | 2 | `COMSPEC` | 不设则 R 的 `shell()` 报 `'/c' not found` |
 | 3 | **`unset LC_ALL LANG LC_*`** | 环境里的 `LC_ALL=C.UTF-8` 会让 Windows 版 R 退化成 `C` locale，此时**含非 ASCII 字符的路径完全无法寻址**，`file.exists` 静默失败 |
-| 4 | `ENRICH_SKILL_SCRIPTS` → scripts 目录 | 三个脚本靠它找 `lib_enrich_common.R` |
+| 4 | `ENRICH_SKILL_SCRIPTS` → scripts 目录 | 四个脚本（01–04）靠它找 `lib_enrich_common.R` |
 | 5 | 路径写 `D:/...`，别写 `/d/...` | POSIX 路径交给 `Rscript.exe` 会段错误（139、无产物无报错） |
 
 **bash 可用时的便捷入口**是 `run_enrich.sh`，它把这五件事都包好了
@@ -156,15 +165,19 @@ bash "$SK/run_enrich.sh" "$SK/01_enrich_ora.R" --deg=... --species=human
 SK="<TOOLKIT>/skills/enrichment-analysis/scripts"
 bash "$SK/run_enrich.sh" "$SK/01_enrich_ora.R" \
   --deg="<差异分析表>" --ora_p_type=P.Value --ora_logfc=1 \
-  --species=human --outdir=./enrich --prefix=<前缀> --gmt_sets=H
+  --species=human --outdir=./enrich --prefix=<前缀>
 ```
 
-### 输入怎么给（两种，可以同时给）
+### 输入怎么给（四种，可按需搭配 `--universe=` 指定背景集）
 
 | 给法 | 含义 | 什么时候用 |
 |---|---|---|
-| `--gene_list=<文件>` | 直接给基因列表（每行一个，逗号/空白/分号分隔都行） | 用户手上就是一张基因清单；结果那一套叫 `list`（可用 `--list_name` 改名） |
-| `--deg=<差异分析表>` | 按 `--ora_p` / `--ora_p_type` / `--ora_logfc` 筛出显著基因，再拆成 `all` / `up` / `down` | 输入是 GEO 差异分析的输出表 |
+| `--geo_dir=<目录>` | 直接接手 `geo-microarray-analysis` / `bulk-rnaseq-analysis` 产物；配合 `--direction=up` 或 `down` 可只跑上调/下调 | 对差异基因上调、下调或全部 DEG 做 GO/KEGG |
+| `--wgcna_modules=<prefix>_gene_modules.csv --modules=blue,turquoise` | 直接读取 `wgcna-analysis` 的模块表，挑单个或多个颜色（`--wgcna_combine=TRUE` 合并或 `FALSE` 逐色分别跑） | 对 WGCNA 单个或多个颜色模块做 GO/KEGG |
+| `--gene_list=<文件>` | 直接给基因列表（每行一个，逗号/空白/分号分隔都行）；命名用 `--list_name=` | 手头已有交集基因或自定义基因清单 |
+| `--deg=<差异分析表>` | 按 `--ora_p` / `--ora_p_type` / `--ora_logfc` 筛出显著基因，再按 `--direction=up\|down\|all` 取子集 | 独立差异分析表 |
+
+> **只跑 GO 或只跑 KEGG**：默认两者都跑；只需 GO 时加 `--kegg=none`，只需 KEGG 时加 `--go=FALSE`（或 `--ont=NONE`）。指定基因集默认不附带 MSigDB GMT（仅用户明确指定 `--gmt_sets=` 时才跑）。
 
 > ⚠️ **最容易犯的错：把"全部基因"的差异表直接丢给 ORA。**
 > 实例：`GSE62452_T_all.csv` 有 23307 行，`adj.P.Val<0.05` 就有 **10960** 个基因；
@@ -193,7 +206,7 @@ bash "$SK/run_enrich.sh" "$SK/01_enrich_ora.R" \
 | `--ont=ALL` | ALL | GO 本体：`ALL` / `BP` / `CC` / `MF` |
 | `--kegg=auto` | auto | `auto`（在线失败退 GMT）/ `online` / `gmt` / `none` |
 | `--gmt_sets=H,C2` | 无 | 要跑的 MSigDB 集合，见下表 |
-| `--universe=none` | none | `none` = clusterProfiler 默认（与参考代码一致）；`deg` = 用输入表里**全部**基因作背景（更严格） |
+| `--universe=none` | none（`--geo_dir` 模式下默认用全量 `_all.csv`） | `none` = clusterProfiler 默认；`deg` = 用输入表里**全部**基因作背景；也可给文件路径 |
 | `--direction=all,up,down` | 三套 | 要跑哪几套 |
 | `--pvalue/--padj/--qvalue` | 0.05 三个 | 只决定结果表里 `sig` 列的真假，**不影响计算**（计算恒用 cutoff=1，全部条目都留下） |
 
@@ -204,7 +217,7 @@ bash "$SK/run_enrich.sh" "$SK/01_enrich_ora.R" \
 > `references/pitfalls.md` 5.2 把 `org.Mm.eg.sqlite` 放到 `<orgdb sqlite 目录>/`。
 > **别把"注释包没装"报成"没富集结果"。**
 
-`--gmt_sets` 可用的名字（GMT 数据自动从 msigdb 技能目录找）：
+`--gmt_sets` 可用的名字（按优先级自动扫描：`--gmt_dir` > `ENRICH_GMT_DIR` > 当前工作区 `./gmt`、`./data`、`./` > 本技能内置 `data/`（含 Hallmark 50 条 + KEGG 844 条）> `msigdb-pathway-gene-lookup/data/`；若均不可读且本机装有 `msigdbr`，自动走 `msigdbr` 离线兜底）：
 
 | 名字 | 是什么 | 名字 | 是什么 |
 |---|---|---|---|
@@ -213,8 +226,8 @@ bash "$SK/run_enrich.sh" "$SK/01_enrich_ora.R" \
 | `KEGG`/`REACTOME`/`WP`/`PID`/`BIOCARTA` | C2 里的对应来源 | `CELLTYPE`（C8） | 细胞类型标记 |
 | `PATHWAY` 无此名，用 `H,C2` 组合 | | `PERTURB`（C9） | 扰动签名 |
 
-> ⚠️ **MSigDB 的 GMT 只有人类 symbol 版**。小鼠样本要用 MSigDB，得自己先做同源转换
-> （小鼠用 GO/KEGG 不受影响）。
+> ⚠️ **沙箱断网 / 跨目录受限场景**：直接传 `--kegg=gmt --gmt_sets=H` 即可跳过外网 KEGG REST 超时，直接用本技能内置的 `data/h.all.*.gmt` 与 `data/kegg.msigdb.*.gmt` 完成离线富集；若沙箱连技能目录也禁止 R 进程读取，把这两个 GMT 复制到当前工作区 `./gmt/` 目录即可被自动识别（或预装一次 `msigdbr` R 包作为离线兜底）。
+> ⚠️ **内置 MSigDB GMT 为人类 symbol 版**。小鼠样本若装有 `msigdbr` 会自动取原生小鼠基因集；未装 `msigdbr` 时小鼠用 MSigDB 需先做同源转换（小鼠 GO / 在线 KEGG 不受影响）。
 
 ### 产出
 
@@ -382,6 +395,11 @@ bash "$SK/run_enrich.sh" "$SK/03_enrich_plot.R" \
 | `--auto_gene_size=TRUE` | TRUE | 按最长基因名字符数自动缩字号（默认）；想改加宽画布用 `--auto_width=TRUE` |
 | `--legend=right\|bottom\|none` | right | 图例位置 |
 | `--width/--height/--format/--dpi` | 12/8/pdf,png/600 | **高度双向自适应**：条目多自动加高、条目少自动收矮（4 行 → 4.6 英寸）。显式写 `--height=` 就完全按你给的来 |
+| **`--lollipop=TRUE`** | TRUE | **默认同步输出 GO（BP/CC/MF 分面）与 KEGG 分开版高颜值棒棒糖图**（与合并美化主图同一批过滤口径）；设 `FALSE` 关闭 |
+| `--lollipop_only=FALSE` | FALSE | 设 `TRUE` 时仅出单独 GO / KEGG 棒棒糖图（纯 `ggplot2`，不依赖 `gground`/`ggprism`） |
+| `--lollipop_x=generatio` | generatio | 棒棒糖图横轴：`generatio`（默认，缺 `GeneRatio` 列时自动退回 `log10padj`）或 `log10padj` |
+| `--lollipop_go_top=8` / `--lollipop_kegg_top=15` | 8 / 15 | GO 每个本体（BP/CC/MF）展示条数 / KEGG 展示条数 |
+| `--lollipop_wrap=52` / `--lollipop_width=9.5` | 52 / 9.5 | 棒棒糖图通路名自动折行宽（自动处理下划线分隔的离线 `KEGG_*` 名称）/ 画布宽度（高度自适应） |
 
 > **基因名会很长**（一条通路富集到 40 个基因时字符串可能 260+ 字符）。
 > 默认策略是**自动缩基因名字号**把它塞进画布（实测 261 字符时 3.5 → 2.27），
@@ -398,8 +416,9 @@ bash "$SK/run_enrich.sh" "$SK/03_enrich_plot.R" \
 > `EGG`。脚本会按色块能放几个字符**把标签折行**（KEGG → `KE`/`GG` 两行），
 > 并把色块**往左**加宽到刚好包住文字（右边界不动，所以基因数圆点和 x=0 都不移位）。
 
-产出：`<前缀>_enrich_<方向>.pdf` / `.png`、`<前缀>_enrich_<方向>_selected_terms.csv`
-（**入选条目清单，先核这张表**）、`_plot.log`。
+产出：
+- 合并美化主图：`<前缀>_enrich_<方向>.pdf` / `.png`、`<前缀>_enrich_<方向>_selected_terms.csv`（**入选条目清单，先核这张表**）、`_plot.log`；
+- 分开版高颜值棒棒糖图（默认同步生成）：`<前缀>_enrich_<方向>_GO_lollipop.pdf` / `.png`（含 `_GO_lollipop_terms.csv`）与 `<前缀>_enrich_<方向>_KEGG_lollipop.pdf` / `.png`（含 `_KEGG_lollipop_terms.csv`）。
 用 `--category` 时文件名会自动带上功能方向（`<前缀>_enrich_<方向>_细胞外基质与黏附.pdf`），
 用 `--mode=global` 时带 `top<N>`。
 
@@ -430,8 +449,8 @@ bash "$SK/run_enrich.sh" "$SK/03_enrich_plot.R" \
 7. **GSEA 结果怎么展示** —— 单独用 02 步的 NES 条形图（`_GSEA_top_NES.pdf/png`），
    **不进 03 的美化主图**。用户要求"GSEA 也画成美化图"时，先解释两种口径
    不能混图，再给 NES 条形图方案。
-7. **画哪几个方向** —— `all`/`up`/`down` 各一张（三张），还是只画一张。
-8. **功能归类规则表要不要改** —— 04 报告里「未归类」条数偏多时，问用户是补规则
+8. **画哪几个方向** —— `all`/`up`/`down` 各一张（三张），还是只画一张。
+9. **功能归类规则表要不要改** —— 04 报告里「未归类」条数偏多时，问用户是补规则
    （编辑 `references/functional-rules.tsv`）还是先照现有归类出图。
 
 ## 坑（详见 `references/pitfalls.md`）
@@ -446,9 +465,8 @@ bash "$SK/run_enrich.sh" "$SK/03_enrich_plot.R" \
 - **规则表按顺序先匹配到的优先**，所以具体规则要排在宽泛规则前面
   （`细胞外基质` 要在 `信号转导` 之前，否则 `ECM-receptor interaction` 被 `receptor` 抢走）。
 - **`enrichKEGG` 需要联网**（KEGG REST）。失败时 `--kegg=auto` 会自动退到本地
-  MSigDB 的 KEGG 子集，但那是 `KEGG_LEGACY`（186 条），
-  **不含 `KEGG_PI3K_AKT_SIGNALING_PATHWAY`、`KEGG_TNF_SIGNALING_PATHWAY`**，
-  通路 ID 也不是 `hsaXXXXX`。退化了要在回复里说明。
+  MSigDB 的 KEGG 离线子集（内置 `data/kegg.msigdb.v2026.1.Hs.symbols.gmt`，共 **844 条**：`KEGG_LEGACY` 186 条 + `KEGG_MEDICUS` 658 条），
+  通路 ID 为 `KEGG_*` 而非 `hsaXXXXX`（且部分经典整条信号通路名称与在线 KEGG 不同）。退化了要在回复里说明。
 - **KEGG 每跑一个方向都要下载一次**，三个方向 ~4 分钟。已经跑过就别重跑，
   改阈值用 `03_enrich_plot.R` 从 CSV 重画即可（富集值不随阈值改变）。
 - **`factor(Description, levels = Description)` 会崩**：同一 Description 在 BP/CC/MF

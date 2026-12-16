@@ -305,4 +305,68 @@ if (length(failed)) cat(sprintf("失败/跳过: %s\n", paste(failed, collapse = 
 cat(sprintf("\n[out] 汇总: %s\n", sum_path))
 if (!is.null(multi_path)) cat(sprintf("[out] 多页图: %s\n", multi_path))
 cat(sprintf("[out] 单基因产物目录: %s\n", per_dir))
+
+.tk_repro <- file.path(dirname(SELF_DIR), "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  .code_file <- file.path(outdir, paste0(prefix, "_02_km_batch_code.R"))
+  tk_write_repro_code(
+    out_file    = .code_file,
+    step_title  = "多基因批量 Kaplan-Meier 生存分析",
+    skill_name  = "survival-km-analysis",
+    script_name = "02_km_batch.R",
+    packages    = c("survival", "survminer", "ggplot2"),
+    params      = list(
+      expr = expr_path, clin = clin_path, table = tab_path,
+      genes = summary_df$gene, time_col = tcol, event_col = ecol,
+      time_in = time_in, time_out = time_out, time_div = time_div,
+      min_time = min_time, mode = mode_req, pct = pct,
+      p_threshold = p_th, minprop = minprop, style = style,
+      conf_int = conf_int, risk_table = risk_table,
+      multi_pdf = multi_pdf, width = width, height = height, dpi = dpi,
+      outdir = outdir, prefix = prefix
+    ),
+    sections = list(
+      list(
+        title    = "读取汇总结果并逐基因复核",
+        comments = c(
+          "每个基因独立执行常规分位分组（必要时按 auto 策略回退至 surv_cutpoint 最佳阈值），",
+          "按显著性与 log-rank p 值升序汇总输出至 *_km_summary.csv。"
+        ),
+        code = c(
+          "km_summary <- read.csv(file.path(params$outdir, paste0(params$prefix, \"_km_summary.csv\")), stringsAsFactors = FALSE)",
+          "print(km_summary[, c(\"gene\", \"mode_used\", \"cutoff\", \"p_used\", \"hr_high_vs_low\", \"significant\")])"
+        )
+      ),
+      list(
+        title    = "批量重绘单基因 KM 生存曲线",
+        comments = c("逐基因读取 per_gene/<gene>_group_map.csv 拟合 KM 曲线并导出多页 PDF。"),
+        code = c(
+          "per_dir <- file.path(params$outdir, \"per_gene\")",
+          "km_fits <- lapply(params$genes, function(g) {",
+          "  gsafe <- gsub(\"[^A-Za-z0-9_.-]\", \"_\", g)",
+          "  gm <- file.path(per_dir, paste0(gsafe, \"_group_map.csv\"))",
+          "  if (!file.exists(gm)) return(NULL)",
+          "  df_g <- read.csv(gm, stringsAsFactors = FALSE)",
+          "  df_g$group <- factor(df_g$group, levels = c(\"Low\", \"High\"))",
+          "  survival::survfit(survival::Surv(time, event) ~ group, data = df_g)",
+          "})",
+          "names(km_fits) <- params$genes"
+        )
+      )
+    ),
+    outputs = c(
+      sum_path,
+      if (!is.null(multi_path)) multi_path else character(0),
+      per_dir,
+      .code_file
+    ),
+    wrapper = "skills/survival-km-analysis/scripts/run_surv.sh"
+  )
+  cat(sprintf("[out] 最终代码: %s\n", .code_file))
+}
 cat("=============================================\n")

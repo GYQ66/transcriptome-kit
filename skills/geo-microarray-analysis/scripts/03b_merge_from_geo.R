@@ -232,8 +232,10 @@ find_rscript <- function() {
 }
 
 find_script_dir <- function() {
-  d <- Sys.getenv("GEO_SKILL_DIR")
-  if (nzchar(d) && dir.exists(d)) return(gsub("\\\\", "/", d))
+  for (ev in c("GEO_SKILL_SCRIPTS", "GEO_SKILL_DIR")) {
+    d <- Sys.getenv(ev, "")
+    if (nzchar(d) && dir.exists(d)) return(gsub("\\\\", "/", d))
+  }
   if (nzchar(OPT$script_dir) && dir.exists(OPT$script_dir)) return(gsub("\\\\", "/", OPT$script_dir))
   ca <- commandArgs(trailingOnly = FALSE)
   m <- grep("^--file=", ca, value = TRUE)
@@ -242,15 +244,47 @@ find_script_dir <- function() {
     if (dir.exists(p)) return(normalizePath(p, winslash = "/", mustWork = FALSE))
   }
   stop("无法定位 01/03 脚本所在目录。请用 --script_dir=<scripts 目录> 指定，\n",
-       "  或在 run_geo.sh 包装器下运行（它会导出 GEO_SKILL_DIR）。")
+       "  或在 run_geo.sh 包装器下运行（它会导出 GEO_SKILL_SCRIPTS）。")
 }
 
 RSCRIPT <- find_rscript()
 SDIR    <- find_script_dir()
+Sys.setenv(GEO_SKILL_SCRIPTS = SDIR)
 S01     <- file.path(SDIR, "01_geo_normalize.R")
 S03     <- file.path(SDIR, "03_merge_batches.R")
 for (f in c(S01, S03)) {
-  if (!file.exists(f)) stop("找不到脚本: ", f, "\n  (--script_dir / GEO_SKILL_DIR 指向的目录不对?)")
+  if (!file.exists(f)) stop("找不到脚本: ", f, "\n  (--script_dir / GEO_SKILL_SCRIPTS 指向的目录不对?)")
+}
+
+emit_03b_repro_code <- function(target_dir, stage_name, extra_params = list(), extra_outputs = character()) {
+  tk_repro <- file.path(SDIR, "..", "..", "_lib_repro_code.R")
+  if (!file.exists(tk_repro)) {
+    tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+    if (nzchar(tk_sd)) tk_repro <- file.path(tk_sd, "_lib_repro_code.R")
+  }
+  if (!file.exists(tk_repro)) return(invisible(NULL))
+  source(tk_repro, encoding = "UTF-8")
+  code_out <- file.path(target_dir, paste0(OPT$prefix, "_03b_merge_from_geo_code.R"))
+  tk_write_repro_code(
+    out_file = code_out,
+    step_title = paste0("多 GSE 原始文件串联流程（stage=", stage_name, "）"),
+    skill_name = "geo-microarray-analysis",
+    script_name = "03b_merge_from_geo.R",
+    packages = c("GEOquery", "limma", "sva", "ggplot2"),
+    params = c(list(stage = stage_name, gse = gses, prefix = OPT$prefix, outdir = target_dir), extra_params),
+    sections = list(
+      list(
+        title = "1. 检查本阶段产物目录与关键文件",
+        comments = c("本脚本自动串联调度 01_geo_normalize.R 与 03_merge_batches.R，并按 stage 输出对应产物"),
+        code = c(
+          "stopifnot(dir.exists(params$outdir))",
+          "print(list.files(params$outdir))"
+        )
+      )
+    ),
+    outputs = c(extra_outputs, basename(code_out)),
+    wrapper = "skills/geo-microarray-analysis/scripts/run_geo.sh"
+  )
 }
 
 tmp_ascii <- pick_ascii_tmp(extra = file.path(OPT$outdir, "_rtmp"))
@@ -624,6 +658,8 @@ if (stage == "normalize") {
   msg("一份（含各数据集候选列、取值计数、跨数据集同名列），那份才是给用户看的主材料。")
   msg("要一次跑完不中途停: --stage=all")
   msg("===================================================================")
+  emit_03b_repro_code(outdir, "normalize",
+                      extra_outputs = paste0("per_gse/", gses, "/", gses, ".csv"))
   quit(status = 0, save = "no")
 }
 
@@ -738,6 +774,9 @@ if (stage == "group") {
   cat("\n注 1: 本次只换了差异分析用的分组，合并矩阵的 ComBat 仍是按原分组做的 mod。\n")
   cat("      要让 ComBat 也保护新分组，请带 --group_cols/--group_maps 重跑 --stage=merge。\n")
   cat("注 2: --contrast 用 make.names 之后的分组名，含空格/中文的组名要先确认实际取值。\n")
+  emit_03b_repro_code(mp_dir, "group",
+                      extra_params = list(group_out = out, merged_csv = merged_csv_g),
+                      extra_outputs = c(basename(out)))
   quit(status = 0, save = "no")
 }
 
@@ -896,3 +935,6 @@ if (has_clin) {
   cat("   请先跑 --stage=normalize 得到各 GSE 的 clinical_<GSE>.csv，再要分组；\n")
   cat("   也可以直接让用户给一张分组表 -> --group_file=<他的表>。\n")
 }
+emit_03b_repro_code(mp_dir, OPT$stage,
+                    extra_params = list(group_file = group_file_use, merged_csv = merged_csv),
+                    extra_outputs = c(basename(merged_csv), paste0(OPT$prefix, "_group_template.csv")))

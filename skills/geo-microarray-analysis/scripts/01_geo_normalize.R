@@ -103,6 +103,12 @@ abspath <- function(p) {
 }
 MATRIX <- abspath(OPT$matrix)
 SOFT   <- abspath(OPT$soft)
+.TK_INIT_SDIR <- Sys.getenv("GEO_SKILL_SCRIPTS", "")
+if (!nzchar(.TK_INIT_SDIR)) {
+  .fa <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  if (length(.fa)) .TK_INIT_SDIR <- dirname(normalizePath(sub("^--file=", "", .fa[1]), winslash = "/", mustWork = FALSE))
+}
+if (!nzchar(.TK_INIT_SDIR)) .TK_INIT_SDIR <- normalizePath(".", winslash = "/", mustWork = FALSE)
 
 dir.create(OPT$dir, showWarnings = FALSE, recursive = TRUE)
 setwd(OPT$dir)
@@ -557,5 +563,49 @@ cat("\n临床信息表已写入: clinical_", PREFIX, ".csv (", nrow(pd), " 个�
     " 列)\n", sep = "")
 cat("请据此（及 _grouping_candidates.txt 候选列）自行确定差异分析的分组。\n")
 cat("  确认分组后再跑第二步，脚本不会替你自动决定分组：\n", sep = "")
+## ---- 导出本步骤最终版可复现代码（仅记录最终成功版本）---------------------
+.tk_repro <- file.path(.TK_INIT_SDIR, "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  tk_write_repro_code(
+    out_file = paste0(PREFIX, "_01_normalize_code.R"),
+    step_title = "GEO 芯片探针注释、重复基因合并与标准化",
+    skill_name = "geo-microarray-analysis",
+    script_name = "01_geo_normalize.R",
+    packages = c("GEOquery", "Biobase", "limma"),
+    params = list(
+      gse = GSE, platform = gpl_res$platform, prefix = PREFIX,
+      outdir = normalizePath(".", winslash = "/", mustWork = FALSE),
+      log2_applied = logged, norm_method = NORM, n_genes = nrow(dat), n_samples = ncol(dat)
+    ),
+    sections = list(
+      list(
+        title = "1. 读取本步骤产出的标准化基因表达矩阵与临床信息表",
+        comments = c("已完成探针 -> Gene Symbol 注释、重复基因合并、对数检查与 limma::normalizeBetweenArrays() 标准化"),
+        code = c(
+          "expr_mat <- as.matrix(utils::read.csv(file.path(params$outdir, paste0(params$prefix, '.csv')), row.names = 1, check.names = FALSE))",
+          "clin_df  <- utils::read.csv(file.path(params$outdir, paste0('clinical_', params$prefix, '.csv')), check.names = FALSE, stringsAsFactors = FALSE)",
+          "stopifnot(nrow(expr_mat) == params$n_genes, ncol(expr_mat) == params$n_samples)"
+        )
+      ),
+      list(
+        title = "2. 若需复核样本间归一化分布",
+        comments = c("对标准化后的表达矩阵查看四分位分布以确认无异常样本偏移"),
+        code = c(
+          "print(summary(as.numeric(expr_mat)))"
+        )
+      )
+    ),
+    outputs = c(paste0("clinical_", PREFIX, ".csv"),
+                paste0(PREFIX, c(".csv", ".txt", "_normalized.RData", "_grouping_candidates.txt",
+                                 "_group_template.csv", "_01_normalize_code.R"))),
+    wrapper = "skills/geo-microarray-analysis/scripts/run_geo.sh"
+  )
+}
+
 cat("  Rscript 02_deg_plots.R --expr=", PREFIX, ".csv --group_file=<你填好的分组文件> ",
     "--contrast=<组2>-<组1>\n", sep = "")

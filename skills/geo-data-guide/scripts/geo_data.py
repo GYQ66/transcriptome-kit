@@ -554,7 +554,124 @@ def prepare(args):
     if errors:
         print("Unmatched/ambiguous samples or missing selected groups; inspect reports before analysis.", file=sys.stderr)
         return 2
+    code_path = _write_prepare_repro_code(outdir, prefix, args, group_col, sorted(include_groups))
+    print(f"Final reproducible code: {code_path.resolve()}")
     return 0
+
+
+def _write_prepare_repro_code(outdir: Path, prefix: str, args, group_col, include_groups):
+    """Atomically write a clean, commented standalone Python script for the final successful prepare step."""
+    import datetime
+    import pprint
+    import shlex
+
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cmd_parts = ["python", "skills/geo-data-guide/scripts/geo_data.py", "prepare",
+                 f"--expr={args.expr}"]
+    for m in args.metadata:
+        cmd_parts.append(f"--metadata={m}")
+    if args.sample_col:
+        cmd_parts.append(f"--sample-col={args.sample_col}")
+    if args.sample_map:
+        cmd_parts.append(f"--sample-map={args.sample_map}")
+    if args.clinical:
+        cmd_parts.append(f"--clinical={args.clinical}")
+    if args.metadata_key:
+        cmd_parts.append(f"--metadata-key={args.metadata_key}")
+    if args.clinical_key:
+        cmd_parts.append(f"--clinical-key={args.clinical_key}")
+    if args.group_col:
+        cmd_parts.append(f"--group-col={args.group_col}")
+    if args.include_groups:
+        cmd_parts.append(f"--include-groups={args.include_groups}")
+    cmd_parts.extend([f"--data-type={args.data_type}", f"--outdir={args.outdir}", f"--prefix={prefix}"])
+    cli_replay = " ".join(shlex.quote(p) for p in cmd_parts)
+
+    params_dict = {
+        "expr": str(args.expr),
+        "metadata": [str(m) for m in args.metadata],
+        "sample_col": args.sample_col,
+        "sample_map": args.sample_map,
+        "clinical": args.clinical,
+        "metadata_key": args.metadata_key,
+        "clinical_key": args.clinical_key,
+        "group_col": group_col,
+        "include_groups": list(include_groups),
+        "data_type": args.data_type,
+        "outdir": str(outdir),
+        "prefix": prefix,
+    }
+    outputs = [
+        f"clinical_{prefix}.csv",
+        f"{prefix}_sample_match.csv",
+        f"{prefix}_grouping_candidates.txt",
+        f"{prefix}_group_template.csv",
+        f"{prefix}_analysis_samples.csv",
+        f"{prefix}_input_manifest.json",
+        f"{prefix}_prepare_code.py",
+    ]
+    params_repr = pprint.pformat(params_dict, sort_dicts=False, width=100)
+    lines = [
+        "#!/usr/bin/env python3",
+        "# ===========================================================================",
+        "# 步骤名称：GEO 表达样本与临床信息匹配及分组表生成",
+        "# 所属技能：geo-data-guide / geo_data.py prepare",
+        f"# 生成时间：{now}",
+        "# 说明：本文件仅记录本步骤最终成功运行的完整代码与参数，不包含中间调试过程。",
+        "# ===========================================================================",
+        "",
+        "# --- 1. 导入所需模块 ---",
+        "from pathlib import Path",
+        "import subprocess",
+        "import sys",
+        "",
+        "# --- 2. 最终确认的参数配置 ---",
+        f"PARAMS = {params_repr}",
+        "",
+        "# --- 3. 本步骤核心执行代码（含逐段注释） ---",
+        "def run_prepare(kit_root: str = '.'):",
+        '    """按最终确认的输入文件、匹配键与分组字段重现本步骤。"""',
+        "    script = Path(kit_root) / 'skills' / 'geo-data-guide' / 'scripts' / 'geo_data.py'",
+        "    # 组装 prepare 子命令参数（表达矩阵 + 元数据文件）",
+        "    cmd = [sys.executable, str(script), 'prepare', f\"--expr={PARAMS['expr']}\"]",
+        "    for meta_path in PARAMS['metadata']:",
+        "        cmd.append(f'--metadata={meta_path}')",
+        "    # 可选：样本映射与额外临床表连接参数",
+        "    for flag, key in (",
+        "        ('--sample-col', 'sample_col'),",
+        "        ('--sample-map', 'sample_map'),",
+        "        ('--clinical', 'clinical'),",
+        "        ('--metadata-key', 'metadata_key'),",
+        "        ('--clinical-key', 'clinical_key'),",
+        "        ('--group-col', 'group_col'),",
+        "    ):",
+        "        if PARAMS.get(key):",
+        "            cmd.append(f'{flag}={PARAMS[key]}')",
+        "    # 若指定了纳入组别，仅保留用户确认的目标分组水平",
+        "    if PARAMS.get('include_groups'):",
+        "        cmd.append('--include-groups=' + ','.join(PARAMS['include_groups']))",
+        "    # 指定数据类型、输出目录与文件前缀并执行",
+        "    cmd.extend([",
+        "        f\"--data-type={PARAMS['data_type']}\",",
+        "        f\"--outdir={PARAMS['outdir']}\",",
+        "        f\"--prefix={PARAMS['prefix']}\",",
+        "    ])",
+        "    subprocess.run(cmd, check=True)",
+        "",
+        "if __name__ == '__main__':",
+        "    run_prepare()",
+        "",
+        "# --- 4. 套件命令行一键复现参考 ---",
+        f"# {cli_replay}",
+        "",
+        "# --- 5. 本步骤主要产出文件 ---",
+    ] + [f"# - {name}" for name in outputs] + [""]
+
+    code_path = outdir / f"{prefix}_prepare_code.py"
+    tmp_path = outdir / f"{prefix}_prepare_code.py.tmp"
+    tmp_path.write_text("\n".join(lines), encoding="utf-8")
+    tmp_path.replace(code_path)
+    return code_path
 
 
 def main(argv=None):

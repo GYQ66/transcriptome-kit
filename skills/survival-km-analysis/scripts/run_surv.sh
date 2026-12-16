@@ -27,7 +27,11 @@ if [ -n "$_toolkit_is_win" ]; then
 else
   export SURV_SKILL_DIR="$SCRIPT_DIR"
 fi
-export TOOLKIT_ENV_NOTE="TMP=$TMP"
+export TOOLKIT_ENV_NOTE="TMP=${TMP:-${TMPDIR:-/tmp}}"
 
+if [ "$#" -lt 1 ] || [ -z "${1:-}" ]; then
+  echo "用法: bash run_surv.sh <01_km_survival.R|02_km_batch.R> [参数...]" >&2
+  exit 1
+fi
 toolkit_banner
-toolkit_run "${1:-}" "${@:2}"
+toolkit_run "$1" "${@:2}"

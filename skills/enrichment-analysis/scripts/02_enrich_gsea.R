@@ -31,7 +31,7 @@ t0 <- Sys.time()
   stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
        "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
 }
-source(.find_lib())
+source(.find_lib(), encoding = "UTF-8")
 
 USAGE <- '
 02_enrich_gsea.R —— GSEA（全部基因按 logFC 排序后做富集，不做任何筛选）
@@ -79,6 +79,8 @@ opt <- parse_args()
 if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
   cat(USAGE); quit(status = 0)
 }
+## 入口硬闸门：禁止传入 ORA / 子集筛选参数
+validate_gsea_input(oa(opt, "deg", ""), opt = opt)
 
 deg_path <- oa(opt, "deg", NULL)
 outdir <- oa(opt, "outdir", "./enrich")
@@ -91,8 +93,15 @@ geo_mode <- !is.null(oa(opt, "geo_dir", NULL)) ||
 if (geo_mode) {
   geo <- resolve_geo_inputs(oa(opt, "geo_dir", NULL), oa(opt, "geo_prefix", NULL),
                             oa(opt, "geo_manifest", NULL), verbose = FALSE)
-  ## GSEA 一定要吃"全部基因"的表，所以优先用 _all.csv
-  if (is.null(deg_path)) deg_path <- geo$all %||% geo$deg
+  ## GSEA 严禁退回到筛选后的 _DEG.csv，必须使用全部基因 _all.csv
+  if (is.null(deg_path)) {
+    if (is.null(geo$all) || !file.exists(geo$all)) {
+      stop("GSEA 必须使用全部基因的 <prefix>_all.csv，不能对筛选后的 _DEG.csv 运行 GSEA！\n",
+           "  请确认目录中存在 _all.csv，或改用 01_enrich_ora.R 对指定差异基因做 GO/KEGG 富集。",
+           call. = FALSE)
+    }
+    deg_path <- geo$all
+  }
   if (is.null(oa(opt, "prefix", NULL)) || !nzchar(oa(opt, "prefix", ""))) opt$prefix <- geo$prefix
   if (!("species" %in% names(opt)) && !is.null(geo$species)) opt$species <- geo$species
   if (!("logfc_col" %in% names(opt)) && !is.null(geo$logfc_col)) opt$logfc_col <- geo$logfc_col
@@ -102,9 +111,10 @@ if (geo_mode) {
   if (!("outdir" %in% names(opt)) && !is.null(geo$dir)) opt$outdir <- file.path(geo$dir, "enrich")
 }
 if (is.null(deg_path)) {
-  stop("必须给 --geo_dir=（从 GEO 差异分析接手）或 --deg=<含全部基因的差异分析表>。",
+  stop("必须给 --geo_dir=（且含 <prefix>_all.csv）或 --deg=<含全转录组全部基因的差异分析表>。",
        call. = FALSE)
 }
+validate_gsea_input(deg_path, opt = opt)
 outdir <- oa(opt, "outdir", outdir)
 prefix <- oa(opt, "prefix", NULL)
 if (is.null(prefix) || !nzchar(prefix)) {
@@ -182,14 +192,19 @@ if (length(dupg)) {
 gl <- setNames(s, g)
 gl <- sort(gl, decreasing = TRUE)
 if (anyDuplicated(names(gl))) stop("排序向量仍有重复基因名，请检查 --gene_col。", call. = FALSE)
+validate_gsea_input(
+  deg_path, deg = deg, gl = gl, opt = opt,
+  min_genes = oa_num(opt, "min_ranked_genes", 2000),
+  allow_small = oa_lgl(opt, "allow_small_gsea", FALSE)
+)
 note(sprintf("排序向量：%d 个基因，范围 %.3f ~ %.3f，中位数 %.3f",
              length(gl), min(gl), max(gl), stats::median(gl)))
 writeLines(sprintf("%s\t%.6f", names(gl), as.numeric(gl)),
            file.path(outdir, paste0(prefix, "_GSEA_ranked_list.txt")), useBytes = TRUE)
 
-## 是否需要 entrez 版
-need_entrez <- (kegg_mode != "none") || run_go
-glE <- NULL; sym_map <- NULL
+## 是否需要 entrez 版（纯离线 KEGG GMT / MSigDB GMT 不强依赖 OrgDb）
+need_entrez <- run_go || (kegg_mode %in% c("auto", "online"))
+glE <- NULL; sym_map <- NULL; orgdb <- NULL
 if (need_entrez && id_type != "ENTREZID") {
   orgdb <- load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL))
   res <- suppressWarnings(suppressMessages(
@@ -199,12 +214,14 @@ if (need_entrez && id_type != "ENTREZID") {
     stop("ID 转换失败：一个基因都没转成 ENTREZID。检查 --id_type / --species。", call. = FALSE)
   }
   res <- res[!duplicated(res[[id_type]]), , drop = FALSE]
+  res$stat_val <- gl[as.character(res[[id_type]])]
+  res <- res[!is.na(res$stat_val), , drop = FALSE]
+  res <- res[order(-abs(res$stat_val)), , drop = FALSE]
+  res <- res[!duplicated(res$ENTREZID), , drop = FALSE]
   sym_map <- setNames(as.character(res[[id_type]]), as.character(res$ENTREZID))
-  v <- gl[as.character(res[[id_type]])]
-  names(v) <- as.character(res$ENTREZID)
-  v <- v[!is.na(v)]
+  v <- setNames(res$stat_val, as.character(res$ENTREZID))
   glE <- sort(v, decreasing = TRUE)
-  note(sprintf("ENTREZID 版排序向量：%d / %d（丢失 %d）",
+  note(sprintf("ENTREZID 版排序向量：%d / %d（丢失 %d，已按最大 |stat| 去重）",
                length(glE), length(gl), length(gl) - length(glE)))
 } else if (id_type == "ENTREZID") {
   glE <- gl
@@ -247,12 +264,13 @@ gsea_sig_mark <- function(df, p, padj) {
 }
 
 res_all <- list()
+res_objs <- list()
 
 ## --- GO ---
 if (run_go) {
   note("")
   note("---- GSEA: GO ----")
-  orgdb <- load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL))
+  if (is.null(orgdb)) orgdb <- load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL))
   gs <- setNames(list(), character(0))
   for (o in c("BP", "CC", "MF")) {
     r <- suppressMessages(try(
@@ -265,6 +283,7 @@ if (run_go) {
     if (!is.null(d)) {
       note(sprintf("  GO:%-3s 被检验 %5d 条，显著 %4d 条", o, nrow(d), sum(d$sig)))
       gs[[o]] <- d
+      res_objs[[paste0("GO_", o)]] <- r
     } else {
       note(sprintf("  GO:%-3s 无结果", o))
     }
@@ -280,11 +299,11 @@ if (run_go) {
 
 ## --- KEGG ---
 kegg_src <- kegg_mode
-if (kegg_mode != "none" && !is.null(glE)) {
+if (kegg_mode != "none" && (!is.null(glE) || kegg_mode == "gmt")) {
   note("")
   note("---- GSEA: KEGG ----")
   ek <- NULL
-  if (kegg_mode %in% c("auto", "online")) {
+  if (kegg_mode %in% c("auto", "online") && !is.null(glE)) {
     ek <- suppressMessages(try(
       clusterProfiler::gseKEGG(geneList = glE, organism = sp$kegg, keyType = "kegg",
                                minGSSize = min_gs, maxGSSize = max_gs,
@@ -298,19 +317,23 @@ if (kegg_mode != "none" && !is.null(glE)) {
   }
   dk <- NULL
   if (!is.null(ek)) {
-    dk <- to_df(ek, "KEGG"); kegg_src <- "online"
+    dk <- to_df(ek, "KEGG"); kegg_src <- "online"; res_objs$KEGG <- ek
   } else if (kegg_mode %in% c("auto", "gmt")) {
-    kg <- try(resolve_gmt("KEGG", gmt_dirs, character(0)), silent = TRUE)
+    kg <- try(resolve_gmt("KEGG", gmt_dirs, character(0), species_key = sp$key), silent = TRUE)
     if (!inherits(kg, "try-error") && !is.null(kg)) {
+      kind_k <- gmt_id_kind(kg, names(gl), names(glE %||% gl))
+      glk <- if (kind_k == "symbol") gl else glE
       r <- suppressMessages(try(
-        clusterProfiler::GSEA(geneList = gl, TERM2GENE = kg[, c("term", "gene"), drop = FALSE],
+        clusterProfiler::GSEA(geneList = glk, TERM2GENE = kg[, c("term", "gene"), drop = FALSE],
                               minGSSize = min_gs, maxGSSize = max_gs,
                               pvalueCutoff = 1, verbose = FALSE,
                               eps = eps, nPermSimple = nperm, seed = TRUE),
         silent = TRUE))
-      dk <- to_df(r, "KEGG", "KEGG"); kegg_src <- "gmt(MSigDB KEGG_LEGACY)"
-      note("  ⚠ 回退到 MSigDB 的 KEGG 子集（KEGG_LEGACY，186 条），",
-           "不含 PI3K-Akt / TNF 通路。")
+      src_tag <- attr(kg, "gmt_source") %||% "MSigDB KEGG GMT"
+      dk <- to_df(r, "KEGG", "KEGG"); kegg_src <- paste0("offline(", src_tag, ")")
+      if (!is.null(dk)) res_objs$KEGG <- r
+      note(sprintf("  ⚠ 回退到离线 KEGG 基因集：%s（共 %d 条通路）。",
+                   src_tag, length(unique(kg$term))))
     }
   }
   if (!is.null(dk)) {
@@ -326,7 +349,7 @@ if (kegg_mode != "none" && !is.null(glE)) {
 if (length(gmt_tokens) || length(gmt_files)) {
   note("")
   note("---- GSEA: MSigDB ----")
-  t2g <- resolve_gmt(gmt_tokens, gmt_dirs, gmt_files)
+  t2g <- resolve_gmt(gmt_tokens, gmt_dirs, gmt_files, species_key = sp$key)
   if (!is.null(t2g)) {
     kind <- gmt_id_kind(t2g, names(gl), names(glE %||% gl))
     glg <- if (kind == "symbol") gl else glE
@@ -344,6 +367,7 @@ if (length(gmt_tokens) || length(gmt_files)) {
       d <- gsea_sig_mark(d, sig_p, sig_padj)
       note(sprintf("  MSigDB 被检验 %5d 条，显著 %4d 条", nrow(d), sum(d$sig)))
       res_all$GMT <- d
+      res_objs$GMT <- r
       write_csv_out(d, file.path(outdir, paste0(prefix, "_GSEA_GMT.csv")))
       write_csv_out(d[d$sig, , drop = FALSE],
                     file.path(outdir, paste0(prefix, "_GSEA_GMT_sig.csv")))
@@ -420,7 +444,8 @@ if (do_plot) {
   }
 }
 
-## ---- 可选：GSEA 富集曲线 ---------------------------------------------------
+## ---- 可选：GSEA 富集曲线（使用真实 gseaResult S4 对象）--------------------
+curve_pdfs <- character(0)
 if (curve_n > 0) {
   need <- c("enrichplot")
   if (!requireNamespace(need, quietly = TRUE)) {
@@ -434,21 +459,96 @@ if (curve_n > 0) {
       if (curve_which == "neg") d <- d[d$NES < 0, , drop = FALSE]
       d <- head(d, curve_n)
       if (!nrow(d)) next
-      ids <- d$ID
+      plots_ok <- list()
       pal <- ifelse(d$NES > 0, "#B2182B", "#2166AC")
-      f <- file.path(outdir, paste0(prefix, "_GSEA_curve_", k, ".pdf"))
-      grDevices::pdf(f, width = 8, height = 2.4 * nrow(d) + 2)
-      for (i in seq_along(ids)) {
-        pp <- try(enrichplot::gseaplot2(res_all[[k]], geneSetID = ids[i],
-                                        color = pal[i], title = ids[i]), silent = TRUE)
-        if (!inherits(pp, "try-error")) print(pp)
+      for (i in seq_len(nrow(d))) {
+        obj_key <- if (k == "GO") paste0("GO_", d$ONTOLOGY[i]) else k
+        s4_obj <- res_objs[[obj_key]]
+        if (is.null(s4_obj)) next
+        pp <- try(enrichplot::gseaplot2(s4_obj, geneSetID = d$ID[i],
+                                        color = pal[i], title = d$ID[i]), silent = TRUE)
+        if (!inherits(pp, "try-error")) {
+          plots_ok[[length(plots_ok) + 1L]] <- pp
+        } else {
+          note("  ⚠ gseaplot2 绘图失败 (", d$ID[i], ")：", attr(pp, "condition")$message)
+        }
       }
-      grDevices::dev.off()
-      note("已出图：", f)
+      if (length(plots_ok)) {
+        f <- file.path(outdir, paste0(prefix, "_GSEA_curve_", k, ".pdf"))
+        grDevices::pdf(f, width = 8, height = 5)
+        tryCatch({
+          for (pp in plots_ok) print(pp)
+        }, finally = grDevices::dev.off())
+        curve_pdfs <- c(curve_pdfs, basename(f))
+        note("已出图：", f)
+      }
     }
   }
 }
 
 note("")
 note("产出目录：", normalizePath(outdir, mustWork = FALSE))
+## ---- 导出本步骤最终版可复现代码（仅记录最终成功版本）---------------------
+.tk_repro <- file.path(dirname(.find_lib()), "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  code_file <- file.path(outdir, paste0(prefix, "_02_gsea_code.R"))
+  .use_sqlite <- !is.null(oa(opt, "orgdb_sqlite", NULL))
+  .gsea_pkgs <- c("clusterProfiler", "fgsea",
+                  if (do_plot) "ggplot2",
+                  if (need_entrez && !.use_sqlite) sp$orgdb)
+  .gsea_outs <- c(
+    paste0(prefix, "_GSEA_ranked_list.txt"),
+    paste0(prefix, "_GSEA_summary.csv"),
+    paste0(prefix, "_GSEA_results.rds"),
+    if (!is.null(res_all$GO)) paste0(prefix, "_GSEA_GO.csv"),
+    if (!is.null(res_all$KEGG)) paste0(prefix, "_GSEA_KEGG.csv"),
+    if (!is.null(res_all$GMT)) paste0(prefix, "_GSEA_GMT.csv"),
+    if (file.exists(file.path(outdir, paste0(prefix, "_GSEA_top_NES.pdf")))) paste0(prefix, "_GSEA_top_NES.pdf"),
+    curve_pdfs,
+    basename(code_file)
+  )
+  tk_write_repro_code(
+    out_file = code_file,
+    step_title = "全转录组排序基因 GSEA 富集分析",
+    skill_name = "enrichment-analysis",
+    script_name = "02_enrich_gsea.R",
+    packages = .gsea_pkgs,
+    params = list(
+      deg = deg_path, species = sp$key, orgdb = sp$orgdb, kegg_organism = sp$kegg,
+      gene_col = gene_col, stat_col = stat_col, n_ranked_genes = length(gl),
+      run_go = run_go, kegg_mode = kegg_mode, gmt_sets = gmt_tokens,
+      min_gs = min_gs, max_gs = max_gs, seed = seed, nperm = nperm,
+      pvalue = sig_p, padj = sig_padj, outdir = outdir, prefix = prefix
+    ),
+    sections = list(
+      list(
+        title = "1. 读取全基因降序排序向量（不做任何显著性筛选）",
+        comments = c("直接读取本步骤导出的完整排序表 *_GSEA_ranked_list.txt，确保与运行时的排序和去重结果一致"),
+        code = c(
+          "set.seed(params$seed)",
+          "rk <- utils::read.delim(file.path(params$outdir, paste0(params$prefix, '_GSEA_ranked_list.txt')), header = FALSE, stringsAsFactors = FALSE)",
+          "gl <- sort(stats::setNames(as.numeric(rk[[2]]), as.character(rk[[1]])), decreasing = TRUE)"
+        )
+      ),
+      list(
+        title = "2. 读取最终 GSEA 汇总与结果表",
+        comments = c("固定随机种子保证置换 P 值可复现；GSEA 习惯显著阈值为 padj <= 0.25"),
+        code = c(
+          "gsea_res <- readRDS(file.path(params$outdir, paste0(params$prefix, '_GSEA_results.rds')))",
+          "gsea_sum <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_GSEA_summary.csv')), stringsAsFactors = FALSE)",
+          "print(gsea_sum)"
+        )
+      )
+    ),
+    outputs = .gsea_outs,
+    wrapper = "skills/enrichment-analysis/scripts/run_enrich.sh"
+  )
+  note("已记录本步最终版代码：", code_file)
+}
+
 note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")

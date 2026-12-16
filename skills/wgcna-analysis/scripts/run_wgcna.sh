@@ -12,4 +12,8 @@ export TOOLKIT_PATH_KEYS TOOLKIT_PATH_LIST_KEYS
 if [ -n "$_toolkit_is_win" ]; then export WGCNA_SKILL_SCRIPTS="$(winpath "$SCRIPT_DIR")";
 else export WGCNA_SKILL_SCRIPTS="$SCRIPT_DIR"; fi
 toolkit_banner
-toolkit_run "${1:-01_wgcna.R}" "${@:2}"
+if [ "$#" -ge 1 ] && [[ "$1" == *.R ]]; then
+  toolkit_run "$1" "${@:2}"
+else
+  toolkit_run "01_wgcna.R" "$@"
+fi

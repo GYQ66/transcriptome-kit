@@ -19,7 +19,7 @@ SCRIPT_DIR="$(cd "$SELF_DIR" && pwd -P)"
 _TOOLKIT_SCRIPTS_DIR="$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../_lib_r_env.sh"
 
-TOOLKIT_PATH_KEYS=" outdir table log_file "
+TOOLKIT_PATH_KEYS=" outdir table log log_file "
 TOOLKIT_PATH_LIST_KEYS=""
 export TOOLKIT_PATH_KEYS TOOLKIT_PATH_LIST_KEYS
 
@@ -28,7 +28,10 @@ if [ -n "$_toolkit_is_win" ]; then
 else
   export VENN_SKILL_SCRIPTS="$SCRIPT_DIR"
 fi
-export TOOLKIT_ENV_NOTE="TMP=$TMP"
+export TOOLKIT_ENV_NOTE="TMP=${TMP:-${TMPDIR:-/tmp}}"
 
 toolkit_banner
+if [ "${1:-}" = "01_venn.R" ]; then
+  shift
+fi
 toolkit_run "01_venn.R" "$@"

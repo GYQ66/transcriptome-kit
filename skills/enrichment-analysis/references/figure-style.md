@@ -36,7 +36,7 @@ x 轴范围：[-1.6, xaxis_max]，expand = c(0,0)，breaks = seq(0, xaxis_max, 2
 
 ## 2. 挑条目的三种方式
 
-### 2.1 `--mode=per_ontology`（默认，对齐参考代码）
+### 2.1 `--mode=per_ontology`（按分类各取 Top N，对齐早期参考代码；当前脚本默认 `--mode=even`）
 
 参考代码分两步：
 

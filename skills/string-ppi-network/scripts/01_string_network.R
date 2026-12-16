@@ -893,4 +893,91 @@ msg("  ", prefix, "_edges.csv")
 msg("  ", prefix, "_unmapped_genes.csv")
 msg("  ", prefix, "_string_report.txt")
 msg("  ", prefix, "_run_params.txt")
+
+.tk_repro <- file.path(skill_dir, "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  .code_file <- file.path(outdir, paste0(prefix, "_01_ppi_code.R"))
+  .ppi_layout_code <- if (manual) c(
+    "pos_df <- utils::read.csv(params$positions, stringsAsFactors = FALSE)",
+    "idx <- match(igraph::V(g)$symbol, pos_df$symbol)",
+    "lay <- cbind(x = pos_df$x[idx], y = pos_df$y[idx])",
+    "p_base <- ggraph::ggraph(g, layout = \"manual\", x = lay[, 1], y = lay[, 2])"
+  ) else c(
+    "set.seed(params$seed)",
+    "p_base <- ggraph::ggraph(g, layout = params$layout)"
+  )
+  .ppi_node_code <- if (has_fc) c(
+    "  ggraph::geom_node_point(ggplot2::aes(colour = logFC), size = params$node_size) +",
+    "  ggraph::geom_node_text(ggplot2::aes(label = symbol), repel = TRUE, size = params$label_size) +",
+    "  ggplot2::scale_colour_gradientn(colours = params$colors, limits = params$color_limits) +"
+  ) else c(
+    "  ggraph::geom_node_point(colour = params$node_colour, size = params$node_size) +",
+    "  ggraph::geom_node_text(ggplot2::aes(label = symbol), repel = TRUE, size = params$label_size) +"
+  )
+  tk_write_repro_code(
+    out_file    = .code_file,
+    step_title  = "STRING 蛋白互作网络（PPI）构建与可视化",
+    skill_name  = "string-ppi-network",
+    script_name = "01_string_network.R",
+    packages    = c("igraph", "ggraph", "graphlayouts", "ggplot2"),
+    params      = list(
+      genes = p$genes, genes_file = p$genes_file, table = p$table,
+      species = species, version = version, score_threshold = score_threshold,
+      network_type = network_type, add_nodes = add_nodes, engine = p$engine,
+      prune = prune_mode, has_logfc = has_fc, node_colour = p$node_colour,
+      layout = if (manual) "manual" else layout,
+      positions = if (manual) pos_file else "", seed = as_int(p$seed, 42),
+      palette = p$palette, colors = cols, color_limits = round(lims, 4),
+      node_size = as_num(p$node_size, 6), label_size = as_num(p$label_size, 3),
+      edge_width_range = ewr, formats = fmts,
+      width = as_num(p$width, 7), height = as_num(p$height, 7), dpi = as_int(p$dpi, 300),
+      outdir = outdir, prefix = prefix
+    ),
+    sections = list(
+      list(
+        title    = "读取最终节点表与互作边表",
+        comments = c(
+          "STRING 查询、别名映射与剪枝后的最终拓扑保存在 *_nodes.csv 与 *_edges.csv，",
+          "可直接离线重建 igraph 网络对象（保证与交互式排版或固定种子布局完全一致）。"
+        ),
+        code = c(
+          "nodes_df <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, \"_nodes.csv\")), stringsAsFactors = FALSE)",
+          "edges_df <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, \"_edges.csv\")), stringsAsFactors = FALSE)",
+          "g <- igraph::graph_from_data_frame(d = edges_df, vertices = nodes_df, directed = FALSE)"
+        )
+      ),
+      list(
+        title    = "计算节点布局并使用 ggraph 绘制 PPI 网络",
+        comments = c(
+          "固定随机种子或读取手工拖拽导出的节点坐标（--positions），",
+          "按 combined_score 映射边宽，使用 symbol 标注基因名并导出图形。"
+        ),
+        code = c(
+          .ppi_layout_code,
+          "p_ppi <- p_base +",
+          "  ggraph::geom_edge_link(ggplot2::aes(edge_width = combined_score), colour = \"grey70\", alpha = 0.9) +",
+          "  ggraph::scale_edge_width(range = params$edge_width_range, name = \"STRINGdb\\nconfidence\") +",
+          .ppi_node_code,
+          "  ggraph::theme_graph(base_family = \"sans\") +",
+          "  ggplot2::theme(legend.position = \"bottom\")",
+          "print(p_ppi)"
+        )
+      )
+    ),
+    outputs = c(
+      figs,
+      file.path(outdir, paste0(prefix, "_nodes.csv")),
+      file.path(outdir, paste0(prefix, "_edges.csv")),
+      file.path(outdir, paste0(prefix, "_string_report.txt")),
+      .code_file
+    ),
+    wrapper = "skills/string-ppi-network/scripts/run_string.sh"
+  )
+  msg("  ", basename(.code_file), "   （本步骤最终可复现代码与注释）")
+}
 rule("=")

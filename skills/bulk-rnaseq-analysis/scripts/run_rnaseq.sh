@@ -19,4 +19,7 @@ else
 fi
 
 toolkit_banner
+if [ "${1:-}" = "01_bulk_deseq2.R" ]; then
+  shift
+fi
 toolkit_run "01_bulk_deseq2.R" "$@"

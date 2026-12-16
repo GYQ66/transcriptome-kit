@@ -18,7 +18,7 @@ python check_env.py
 
 ## 1. 基础运行时
 
-### R（geo / enrichment / survival / string / venn 需要）
+### R（geo / bulk-rnaseq / enrichment / survival / string / wgcna / immune-infiltration / venn 需要）
 
 - 版本 **≥ 4.2**（在 R 4.5.2 上开发与回归验证）。
 - 下载：https://cran.r-project.org （Windows 用户选 base binary）。
@@ -59,12 +59,20 @@ options(repos = c(CRAN = "https://mirrors.tuna.tsinghua.edu.cn/CRAN"))
 
 `WGCNA, data.table, pheatmap`；先用 `BiocManager::install(c("impute", "preprocessCore", "GO.db"))` 安装 Bioconductor 依赖，再 `install.packages("WGCNA")`。输入必须是标准化对数表达或 VST，不能直接用 counts。
 
+### immune-infiltration
+
+| 类别 | 包 |
+|---|---|
+| 核心（第一代反卷积 / ssGSEA / 出图） | `IOBR`（GitHub：`devtools::install_github("IOBR/IOBR")`）、`GSVA`（Bioconductor）、`e1071`、`limSolve`、`pracma`、`ggplot2`、`pheatmap`、`data.table`、`preprocessCore` |
+| 原生 xCell（可选，缺包自动回退 IOBR） | `xCell`（GitHub：`devtools::install_github("dviraran/xCell")`） |
+| 单细胞参考第二代反卷积（可选，推荐 Linux） | `omnideconv`（GitHub：`devtools::install_github("omnideconv/omnideconv")`） |
+
 ### enrichment-analysis
 
 | 用途 | 包 |
 |---|---|
 | 核心 | clusterProfiler, org.Hs.eg.db, enrichplot, DOSE, fgsea |
-| 出图 | ggplot2, ggprism, **gground**（GitHub 包：`devtools::install_github("dxsbiocc/gground")`） |
+| 出图 | ggplot2, dplyr, ggprism, **gground**（GitHub 包：`devtools::install_github("dxsbiocc/gground")`） |
 | 小鼠（可选） | org.Mm.eg.db |
 
 ### survival-km-analysis
@@ -89,15 +97,21 @@ options(repos = c(CRAN = "https://mirrors.tuna.tsinghua.edu.cn/CRAN"))
 cran <- c("ggplot2","pheatmap","ggrepel","data.table","RSpectra",
           "ggprism","survival","survminer","ggpubr","ragg","igraph",
           "ggraph","tidygraph","graphlayouts","svglite","VennDiagram","png",
-          "patchwork","circlize","devtools","BiocManager","WGCNA")
+          "patchwork","circlize","devtools","BiocManager","WGCNA",
+          "e1071","limSolve","pracma")
 if (!requireNamespace("BiocManager", quietly=TRUE)) install.packages("BiocManager")
 bioc <- c("GEOquery","limma","Biobase","sva","DESeq2","AnnotationDbi",
-          "clusterProfiler","enrichplot","DOSE","fgsea",
+          "clusterProfiler","enrichplot","DOSE","fgsea","GSVA",
           "org.Hs.eg.db","org.Mm.eg.db","ComplexHeatmap","impute","preprocessCore","GO.db")
 BiocManager::install(setdiff(bioc, rownames(installed.packages())))
 install.packages(setdiff(cran, rownames(installed.packages())))
 if (!requireNamespace("gground", quietly=TRUE))
   devtools::install_github("dxsbiocc/gground")
+if (!requireNamespace("IOBR", quietly=TRUE))
+  devtools::install_github("IOBR/IOBR")
+# 可选：独立 xCell 包 / Linux 单细胞参考反卷积 omnideconv
+# devtools::install_github("dviraran/xCell")
+# devtools::install_github("omnideconv/omnideconv")
 ```
 
 > ⚠️ `enrichment-analysis` 里 `ComplexHeatmap` 属 geo 技能可选包，装不装不影响
@@ -105,12 +119,11 @@ if (!requireNamespace("gground", quietly=TRUE))
 
 ## 3. 内置数据（无需下载）
 
+- `skills/enrichment-analysis/data/`：自包含轻量 GMT（`h.all.v2026.1.Hs.symbols.gmt` 50 条 Hallmark + `kegg.msigdb.v2026.1.Hs.symbols.gmt` 844 条 KEGG，合计 ~318 KB），单技能安装或受限沙箱环境即可直接离线运行 KEGG + Hallmark。
 - `skills/msigdb-pathway-gene-lookup/data/*.gmt`：MSigDB v2026.1.Hs 十大集合
   symbols 版（H + C1…C9），共 35,361 个基因集，约 29 MB。
-  - enrichment 的 MSigDB 富集（`--gmt_sets=H` 等）会自动复用这批 GMT；
-    也可用环境变量 `ENRICH_GMT_DIR` 指向自己的 GMT 目录。
-- KEGG 在线富集（`--kegg=online/auto`）需要联网；离线时自动退到本地 GMT 的
-  KEGG 子集（注意那是 KEGG_LEGICY 186 条，不含 2020 年后新增通路）。
+  - enrichment 会按 `--gmt_dir` > `ENRICH_GMT_DIR` > 当前工作区 `./gmt`、`./data`、`./` > 本技能 `data/` > `msigdb-pathway-gene-lookup/data/` 自动查找可读 GMT，找不到时若已装 `msigdbr` 自动走 `msigdbr` 离线兜底。
+- KEGG 在线富集（`--kegg=online/auto`）需要联网；断网/沙箱环境可用 `--kegg=gmt` 直接走本地 KEGG GMT（含 KEGG_LEGACY 186 条 + KEGG_MEDICUS 658 条）。
 
 ## 4. 离线 / 内网环境
 

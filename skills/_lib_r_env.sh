@@ -53,7 +53,9 @@ find_rscript() {
   for pattern in \
       "/c/Program[ ]Files/R/R-*/bin/x64/Rscript.exe" \
       "/c/Program[ ]Files/R/R-*/bin/Rscript.exe" \
-      "/c/Program[ ]Files[ (x86)]/R/R-*/bin/x64/Rscript.exe" \
+      "/c/Program[ ]Files[ ](x86)/R/R-*/bin/x64/Rscript.exe" \
+      "/c/R/R-*/bin/x64/Rscript.exe" \
+      "/d/R/R-*/bin/x64/Rscript.exe" \
       "/d/R/*/R/bin/x64/Rscript.exe" \
       "/c/Users/*/AppData/Local/Programs/R/R-*/bin/x64/Rscript.exe" ; do
     for found in $pattern; do
@@ -106,18 +108,16 @@ fi
 # --- 把路径值参数统一转成 Windows 形式（仅 Windows；其他平台原样透传）--------
  toolkit_conv_arg() {
   local a="$1"
-  if printf '%s' "$_toolkit_is_win" | grep -q 1; then :; fi
   if [ -n "$_toolkit_is_win" ]; then
     local opt key v
     if [[ "$a" == --*=* ]]; then
       opt="${a%%=*}"; key="${a#--}"; key="${key%%=*}"; v="${a#*=}"
       if [[ " ${TOOLKIT_PATH_LIST_KEYS:-} " == *" $key "* ]]; then
-        local old_ifs="$IFS" p plist=()
-        IFS=','
-        for p in $v; do
+        local p plist=() _parts=()
+        IFS=',' read -r -a _parts <<< "$v"
+        for p in "${_parts[@]}"; do
           if [ -z "$p" ]; then plist+=(""); else plist+=("$(winpath "$p")"); fi
         done
-        IFS="$old_ifs"
         printf '%s=%s' "$opt" "$(IFS=,; printf '%s' "${plist[*]}")"
         return
       fi
@@ -159,8 +159,14 @@ case "$(uname 2>/dev/null || echo unknown)" in
   *) _toolkit_is_win="" ;;
 esac
 
-# --- 记录调用方 scripts 目录（toolkit_run 用它解析相对脚本名）----------------
+# --- 记录调用方 scripts 目录与套件 skills 根目录 -----------------------------
 _toolkit_scripts_dir="${_TOOLKIT_SCRIPTS_DIR:-}"
+_toolkit_skills_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if [ -n "$_toolkit_is_win" ]; then
+  export TOOLKIT_SKILLS_DIR="$(winpath "$_toolkit_skills_dir")"
+else
+  export TOOLKIT_SKILLS_DIR="$_toolkit_skills_dir"
+fi
 
 # --- 包装器收尾打印 ----------------------------------------------------------
 toolkit_banner() {

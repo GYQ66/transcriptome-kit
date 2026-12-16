@@ -108,6 +108,17 @@ class AccessionAndMetadataTests(unittest.TestCase):
                 rows = list(csv.DictReader(handle))
             self.assertEqual([row["included"] for row in rows], ["true", "false"])
             self.assertEqual(rows[1]["group"], "")
+            code_file = outdir / "study_prepare_code.py"
+            self.assertTrue(code_file.exists())
+            code_text = code_file.read_text(encoding="utf-8")
+            self.assertIn("不包含中间调试过程", code_text)
+            self.assertIn("PARAMS =", code_text)
+            ns = {}
+            exec(compile(code_text, str(code_file), "exec"), ns)
+            self.assertIsNone(ns["PARAMS"]["sample_col"])
+            self.assertEqual(ns["PARAMS"]["group_col"], "group")
+            self.assertEqual(ns["PARAMS"]["include_groups"], ["control"])
+            self.assertTrue(callable(ns["run_prepare"]))
 
 
 if __name__ == "__main__":

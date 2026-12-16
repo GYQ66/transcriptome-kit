@@ -38,7 +38,7 @@ t0 <- Sys.time()
   stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
        "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
 }
-source(.find_lib())
+source(.find_lib(), encoding = "UTF-8")
 
 USAGE <- '
 04_enrich_summary.R —— 全部显著通路的功能归纳（统计 + 归类 + 去冗余）
@@ -116,7 +116,8 @@ note(sprintf("显著口径：%s <= %s%s", thr_col, p_thr,
 rules <- load_func_rules(rules_path)
 note(sprintf("功能分类规则表：%s（%d 条规则，%d 个功能大类，按顺序先匹配到的优先）",
              attr(rules, "path"), nrow(rules), length(unique(rules$category))))
-write_csv_out(rules, file.path(outdir, paste0(prefix, "_func_rules_used.tsv")), row_names = FALSE)
+utils::write.table(rules, file.path(outdir, paste0(prefix, "_func_rules_used.tsv")),
+                   sep = "\t", row.names = FALSE, quote = FALSE, fileEncoding = "UTF-8")
 
 ## 中文是双宽字符，sprintf 的 %-22s 按"字符数"补空格会参差不齐，
 ## 所以自己按显示宽度对齐（nchar(type="width") 在 UTF-8 locale 下 CJK 记 2）。
@@ -167,7 +168,7 @@ read_one <- function(db, d) {
 }
 
 keep_cols <- c("db", "ONTOLOGY", "ID", "Description", "pvalue", "p.adjust", "qvalue",
-               "Count", "geneID", "geneName", "geneRatio", "category", "subcategory",
+               "sig", "Count", "geneID", "geneName", "GeneRatio", "category", "subcategory",
                "collection")
 norm <- function(x) {
   for (cc in setdiff(keep_cols, names(x))) x[[cc]] <- NA
@@ -203,14 +204,15 @@ for (d in directions) {
 
   ## 过滤
   if (thr_col == "sig") {
-    if (!"sig" %in% names(dat)) {
-      stop("表里没有 sig 列，无法用 --p_type=sig。", call. = FALSE)
+    if (!"sig" %in% names(dat) || all(is.na(dat$sig))) {
+      stop("表里没有有效的 sig 列，无法用 --p_type=sig。", call. = FALSE)
     }
     v <- as.logical(dat$sig)
+    ok <- !is.na(v) & v
   } else {
     v <- dat[[thr_col]]
+    ok <- !is.na(v) & v <= p_thr
   }
-  ok <- !is.na(v) & v <= p_thr
   sig <- dat[ok, , drop = FALSE]
 
   note("")
@@ -362,6 +364,7 @@ cnt_all <- do.call(rbind, all_counts)
 write_csv_out(cnt_all, file.path(outdir, paste0(prefix, "_func_counts_by_direction.csv")))
 
 ## ---- 总体报告 -------------------------------------------------------------
+first_dir <- if (length(names(all_counts))) names(all_counts)[1] else directions[1]
 foot <- c(
   "",
   "================================================================================",
@@ -370,15 +373,15 @@ foot <- c(
   "",
   "  A) 均衡配额出图（03 的默认模式）：整张图固定 20 条，BP/CC/MF/KEGG 各 5 条；",
   "     某个分类不足配额时，富余名额自动匀给还有存货的分类",
-  sprintf("     Rscript 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s --mode=even",
-          outdir, prefix, directions[1], paste(dbs, collapse = ",")),
+  sprintf("     bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s --mode=even",
+          outdir, prefix, first_dir, paste(dbs, collapse = ",")),
   "     （想改回按排名挑法：--mode=global --top=10 或 --mode=per_ontology --top=5）",
   "",
   "  B) 只看某一个功能方向：只画上面某一个大类的通路（默认只画代表通路，不重复）",
-  sprintf("     Rscript 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s \\",
-          outdir, prefix, directions[1], paste(dbs, collapse = ",")),
+  sprintf("     bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s \\",
+          outdir, prefix, first_dir, paste(dbs, collapse = ",")),
   sprintf("       --func_csv=%s --category=<功能大类名> --top=0",
-          file.path(outdir, sprintf("%s_func_pathways_%s.csv", prefix, directions[1]))),
+          file.path(outdir, sprintf("%s_func_pathways_%s.csv", prefix, first_dir))),
   "",
   "  说明：--top=0 表示不限制条数；配合默认的 --use_representative=TRUE，",
   "        同一个功能方向里高度重叠的通路不会重复画。",
@@ -395,4 +398,54 @@ writeLines(c(paste(report_blocks[[1]]), do.call(c, unname(report_blocks[-1])), f
            out_txt, useBytes = TRUE)
 note("")
 note("已写出报告：", out_txt)
+## ---- 导出本步骤最终版可复现代码（仅记录最终成功版本）---------------------
+.tk_repro <- file.path(dirname(.find_lib()), "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  code_file <- file.path(outdir, paste0(prefix, "_04_summary_code.R"))
+  .sum_dirs <- names(all_counts)
+  .sum_outs <- c(
+    paste0(prefix, "_func_counts_by_direction.csv"),
+    paste0(prefix, "_func_report.txt"),
+    paste0(prefix, "_func_rules_used.tsv"),
+    unlist(lapply(.sum_dirs, function(d) c(
+      sprintf("%s_func_pathways_%s.csv", prefix, d),
+      sprintf("%s_func_counts_%s.csv", prefix, d),
+      sprintf("%s_func_top20_%s.csv", prefix, d)
+    ))),
+    basename(code_file)
+  )
+  tk_write_repro_code(
+    out_file = code_file,
+    step_title = "显著通路功能大类归纳与基因重叠去冗余",
+    skill_name = "enrichment-analysis",
+    script_name = "04_enrich_summary.R",
+    packages = character(0),
+    params = list(
+      in_dir = in_dir, outdir = outdir, prefix = prefix,
+      directions = .sum_dirs, db = dbs,
+      p_type = p_type, p_thr = p_thr, jaccard = jaccard,
+      top_cats = top_cats, rules = attr(rules, "path")
+    ),
+    sections = list(
+      list(
+        title = "1. 读取本次使用的功能规则表与各方向大类统计结果",
+        comments = c("规则表已保存为 TSV (*_func_rules_used.tsv)，可直接通过 --rules= 复现"),
+        code = c(
+          "rules_used <- utils::read.delim(file.path(params$outdir, paste0(params$prefix, '_func_rules_used.tsv')), stringsAsFactors = FALSE)",
+          "counts_all <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_func_counts_by_direction.csv')), stringsAsFactors = FALSE)",
+          "print(utils::head(counts_all, 20))"
+        )
+      )
+    ),
+    outputs = .sum_outs,
+    wrapper = "skills/enrichment-analysis/scripts/run_enrich.sh"
+  )
+  note("已记录本步最终版代码：", code_file)
+}
+
 note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")

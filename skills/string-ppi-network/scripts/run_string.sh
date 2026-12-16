@@ -27,7 +27,11 @@ if [ -n "$_toolkit_is_win" ]; then
 else
   export STRING_SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 fi
-export TOOLKIT_ENV_NOTE="TMP=$TMP"
+export TOOLKIT_ENV_NOTE="TMP=${TMP:-${TMPDIR:-/tmp}}"
 
 toolkit_banner
-toolkit_run "${1:-}" "${@:2}"
+if [ "$#" -ge 1 ] && [[ "$1" == *.R ]]; then
+  toolkit_run "$1" "${@:2}"
+else
+  toolkit_run "01_string_network.R" "$@"
+fi

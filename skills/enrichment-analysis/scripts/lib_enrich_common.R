@@ -8,6 +8,8 @@
 ## ---- 脚本自身位置 ---------------------------------------------------------
 
 get_script_dir <- function() {
+  d <- Sys.getenv("ENRICH_SKILL_SCRIPTS", "")
+  if (nzchar(d) && dir.exists(d)) return(normalizePath(d, mustWork = FALSE))
   a <- commandArgs(FALSE)
   i <- grep("^--file=", a)
   if (length(i)) {
@@ -333,50 +335,114 @@ build_pal <- function(cats, pal = NULL, pal_idx = 3) {
 
 ## ---- MSigDB GMT -----------------------------------------------------------
 
-## 默认 GMT 搜索目录（按顺序找第一个存在的）：
+## 默认 GMT 搜索目录（按优先级保留"存在、可读且含 *.gmt"的目录）：
 ##   1. 环境变量 ENRICH_GMT_DIR
-##   2. 本技能的 data/（套件自带 MSigDB GMT）
-##   3. 同级套件里的 msigdb-pathway-gene-lookup/data
-default_gmt_dirs <- function() {
-  cand <- c(
-    Sys.getenv("ENRICH_GMT_DIR", ""),
-    file.path(get_script_dir(), "..", "data"),
-    file.path(get_script_dir(), "..", "..", "msigdb-pathway-gene-lookup", "data")
-  )
-  cand <- unique(cand[nzchar(cand)])
-  cand[vapply(cand, dir.exists, TRUE)]
+##   2. 当前工作区下的 ./gmt、./data、./（便于沙箱仅授权工作区时直接读取）
+##   3. 本技能自带的 skills/enrichment-analysis/data（内置 Hallmark + KEGG 轻量 GMT）
+##   4. 同级套件 skills/msigdb-pathway-gene-lookup/data（内置 MSigDB 十大集合全量 GMT）
+.file_is_readable <- function(f) {
+  if (is.na(f) || !nzchar(f) || !file.exists(f)) return(FALSE)
+  tryCatch({
+    con <- file(f, open = "r")
+    on.exit(try(close(con), silent = TRUE), add = TRUE)
+    readLines(con, n = 1L, warn = FALSE)
+    TRUE
+  }, error = function(e) FALSE)
 }
 
-## 语义集合名 -> 匹配哪个 GMT 文件 + 保留哪些 term 前缀
+.dir_has_readable_gmt <- function(d) {
+  if (!nzchar(d) || !dir.exists(d)) return(FALSE)
+  fs <- tryCatch(list.files(d, pattern = "\\.gmt$", full.names = TRUE, ignore.case = TRUE),
+                 error = function(e) character(0))
+  if (!length(fs)) return(FALSE)
+  any(vapply(fs, .file_is_readable, logical(1)))
+}
+
+default_gmt_dirs <- function() {
+  cwd <- getwd()
+  sdir <- get_script_dir()
+  cand <- c(
+    Sys.getenv("ENRICH_GMT_DIR", ""),
+    file.path(cwd, "gmt"),
+    file.path(cwd, "data"),
+    cwd,
+    file.path(sdir, "..", "data"),
+    file.path(sdir, "..", "..", "msigdb-pathway-gene-lookup", "data")
+  )
+  cand <- unique(cand[nzchar(cand)])
+  cand[vapply(cand, .dir_has_readable_gmt, logical(1))]
+}
+
+## 语义集合名 -> 匹配哪个 GMT 文件 + 保留哪些 term 前缀 + msigdbr 映射
 GMT_SEMANTIC <- list(
-  H = list(file = "^h\\.", filter = NULL),
-  C1 = list(file = "^c1\\.", filter = NULL),
-  C2 = list(file = "^c2\\.", filter = NULL),
-  C3 = list(file = "^c3\\.", filter = NULL),
-  C4 = list(file = "^c4\\.", filter = NULL),
-  C5 = list(file = "^c5\\.", filter = NULL),
-  C6 = list(file = "^c6\\.", filter = NULL),
-  C7 = list(file = "^c7\\.", filter = NULL),
-  C8 = list(file = "^c8\\.", filter = NULL),
-  C9 = list(file = "^c9\\.", filter = NULL),
-  KEGG = list(file = "^c2\\.", filter = "^KEGG_"),
-  REACTOME = list(file = "^c2\\.", filter = "^REACTOME_"),
-  WP = list(file = "^c2\\.", filter = "^WP_"),
-  BIOCARTA = list(file = "^c2\\.", filter = "^BIOCARTA_"),
-  PID = list(file = "^c2\\.", filter = "^PID_"),
-  GOBP = list(file = "^c5\\.", filter = "^GOBP_"),
-  GOCC = list(file = "^c5\\.", filter = "^GOCC_"),
-  GOMF = list(file = "^c5\\.", filter = "^GOMF_"),
-  IMMUNE = list(file = "^c7\\.", filter = NULL),
-  CELLTYPE = list(file = "^c8\\.", filter = NULL),
-  PERTURB = list(file = "^c9\\.", filter = NULL),
-  ONCOGENIC = list(file = "^c6\\.", filter = NULL)
+  H = list(file = "^(h\\.|hallmark)", filter = NULL, msig_cat = "H", msig_sub = NULL),
+  C1 = list(file = "^c1\\.", filter = NULL, msig_cat = "C1", msig_sub = NULL),
+  C2 = list(file = "^c2\\.", filter = NULL, msig_cat = "C2", msig_sub = NULL),
+  C3 = list(file = "^c3\\.", filter = NULL, msig_cat = "C3", msig_sub = NULL),
+  C4 = list(file = "^c4\\.", filter = NULL, msig_cat = "C4", msig_sub = NULL),
+  C5 = list(file = "^c5\\.", filter = NULL, msig_cat = "C5", msig_sub = NULL),
+  C6 = list(file = "^c6\\.", filter = NULL, msig_cat = "C6", msig_sub = NULL),
+  C7 = list(file = "^c7\\.", filter = NULL, msig_cat = "C7", msig_sub = NULL),
+  C8 = list(file = "^c8\\.", filter = NULL, msig_cat = "C8", msig_sub = NULL),
+  C9 = list(file = "^c9\\.", filter = NULL, msig_cat = "C9", msig_sub = NULL),
+  KEGG = list(file = "^(kegg|c2\\.)", filter = "^KEGG_", msig_cat = "C2", msig_sub = "CP:KEGG_LEGACY"),
+  REACTOME = list(file = "^c2\\.", filter = "^REACTOME_", msig_cat = "C2", msig_sub = "CP:REACTOME"),
+  WP = list(file = "^c2\\.", filter = "^WP_", msig_cat = "C2", msig_sub = "CP:WIKIPATHWAYS"),
+  BIOCARTA = list(file = "^c2\\.", filter = "^BIOCARTA_", msig_cat = "C2", msig_sub = "CP:BIOCARTA"),
+  PID = list(file = "^c2\\.", filter = "^PID_", msig_cat = "C2", msig_sub = "CP:PID"),
+  GOBP = list(file = "^c5\\.", filter = "^GOBP_", msig_cat = "C5", msig_sub = "GO:BP"),
+  GOCC = list(file = "^c5\\.", filter = "^GOCC_", msig_cat = "C5", msig_sub = "GO:CC"),
+  GOMF = list(file = "^c5\\.", filter = "^GOMF_", msig_cat = "C5", msig_sub = "GO:MF"),
+  IMMUNE = list(file = "^c7\\.", filter = NULL, msig_cat = "C7", msig_sub = NULL),
+  CELLTYPE = list(file = "^c8\\.", filter = NULL, msig_cat = "C8", msig_sub = NULL),
+  PERTURB = list(file = "^c9\\.", filter = NULL, msig_cat = "C9", msig_sub = NULL),
+  ONCOGENIC = list(file = "^c6\\.", filter = NULL, msig_cat = "C6", msig_sub = NULL)
 )
 GMT_SEMANTIC$HALLMARK <- GMT_SEMANTIC$H
 GMT_SEMANTIC$WIKIPATHWAYS <- GMT_SEMANTIC$WP
 GMT_SEMANTIC$IMMUNESIGDB <- GMT_SEMANTIC$IMMUNE
 GMT_SEMANTIC$CELLTYPES <- GMT_SEMANTIC$CELLTYPE
 GMT_SEMANTIC$MARKER <- GMT_SEMANTIC$CELLTYPE
+
+## msigdbr 离线兜底（当 GMT 不可读或小鼠需要原生小鼠基因符号时启用；不依赖外网）
+resolve_msigdbr_fallback <- function(up, species_key = "human") {
+  if (!requireNamespace("msigdbr", quietly = TRUE)) return(NULL)
+  spec <- GMT_SEMANTIC[[up]]
+  if (is.null(spec) || is.null(spec$msig_cat)) return(NULL)
+  sp_name <- if (tolower(species_key) == "mouse") "Mus musculus" else "Homo sapiens"
+  fmls <- names(formals(msigdbr::msigdbr))
+  fetch_one <- function(cat_code, sub_code) {
+    args <- list(species = sp_name)
+    if ("collection" %in% fmls) {
+      args$collection <- cat_code
+      if (!is.null(sub_code)) args$subcollection <- sub_code
+    } else {
+      args$category <- cat_code
+      if (!is.null(sub_code)) args$subcategory <- sub_code
+    }
+    tryCatch(as.data.frame(do.call(msigdbr::msigdbr, args)), error = function(e) NULL)
+  }
+  df <- fetch_one(spec$msig_cat, spec$msig_sub)
+  ## msigdbr 新版同时提供 CP:KEGG_LEGACY 与 CP:KEGG_MEDICUS；旧版为 CP:KEGG
+  if (up == "KEGG") {
+    df_med <- fetch_one("C2", "CP:KEGG_MEDICUS")
+    if (!is.null(df_med) && nrow(df_med)) {
+      df <- if (!is.null(df) && nrow(df)) rbind(df, df_med) else df_med
+    }
+    if (is.null(df) || !nrow(df)) {
+      df <- fetch_one("C2", "CP:KEGG")
+    }
+  }
+  if (is.null(df) || !nrow(df)) return(NULL)
+  if (!all(c("gs_name", "gene_symbol") %in% names(df))) return(NULL)
+  t2g <- data.frame(term = as.character(df$gs_name),
+                    gene = as.character(df$gene_symbol),
+                    stringsAsFactors = FALSE)
+  t2g <- t2g[nzchar(t2g$term) & nzchar(t2g$gene) & !is.na(t2g$term) & !is.na(t2g$gene), , drop = FALSE]
+  if (!nrow(t2g)) return(NULL)
+  attr(t2g, "gmt_source") <- paste0("msigdbr(", sp_name, ")")
+  t2g
+}
 
 read_gmt_file <- function(path) {
   lines <- readLines(path, warn = FALSE)
@@ -396,8 +462,13 @@ read_gmt_file <- function(path) {
 
 ## 把用户写的集合名解析成 TERM2GENE 表。
 ## tokens: c("H","C2") 或某个具体 .gmt 文件路径
-resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL) {
-  if (is.null(gmt_dirs) || !length(gmt_dirs)) gmt_dirs <- default_gmt_dirs()
+resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL, species_key = "human") {
+  explicit_dirs <- !is.null(gmt_dirs) && length(gmt_dirs) > 0L
+  if (!explicit_dirs) {
+    gmt_dirs <- default_gmt_dirs()
+  } else {
+    gmt_dirs <- gmt_dirs[vapply(gmt_dirs, .dir_has_readable_gmt, logical(1))]
+  }
   out <- list()
   add <- function(coll, t2g) {
     if (is.null(t2g) || !nrow(t2g)) return(invisible(NULL))
@@ -421,35 +492,81 @@ resolve_gmt <- function(tokens, gmt_dirs = NULL, gmt_files = NULL) {
            "\n也可以直接给 .gmt 文件路径。", call. = FALSE)
     }
     spec <- GMT_SEMANTIC[[up]]
-    if (!length(gmt_dirs)) {
-      stop("要按集合名（", tok, "）取 GMT，但没有找到 GMT 目录。\n",
-           "请用 --gmt_dir=<含 *.gmt 的目录> 指定，或直接用 --gmt=<文件路径>。",
-           call. = FALSE)
+
+    ## 小鼠且未显式指定 --gmt_dir 时，若装了 msigdbr 则优先取原生小鼠基因集
+    if (!explicit_dirs && tolower(species_key) == "mouse") {
+      t2g_m <- resolve_msigdbr_fallback(up, species_key = "mouse")
+      if (!is.null(t2g_m)) {
+        note(sprintf("  [msigdbr] %-10s <- %s  (%d 个基因集, %d 条基因条目)",
+                     tok, attr(t2g_m, "gmt_source"), length(unique(t2g_m$term)), nrow(t2g_m)))
+        add(up, t2g_m)
+        next
+      }
     }
-    files <- unlist(lapply(gmt_dirs, function(d) list.files(d, pattern = "\\.gmt$",
-                                                             full.names = TRUE,
-                                                             ignore.case = TRUE)),
-                    use.names = FALSE)
-    files <- files[grepl(spec$file, tolower(basename(files)))]
-    if (!length(files)) {
-      stop("在 GMT 目录里找不到集合 ", tok, " 对应的文件（应匹配 '", spec$file, "'）。\n",
-           "已搜索目录：", paste(gmt_dirs, collapse = ", "), call. = FALSE)
+
+    t2g <- NULL
+    picked_file <- NULL
+    if (length(gmt_dirs)) {
+      cand_files <- character(0)
+      for (d in gmt_dirs) {
+        fs <- tryCatch(list.files(d, pattern = "\\.gmt$", full.names = TRUE, ignore.case = TRUE),
+                       error = function(e) character(0))
+        fs <- fs[!is.na(file.access(fs, 4L)) & file.access(fs, 4L) == 0L]
+        fs <- fs[grepl(spec$file, tolower(basename(fs)))]
+        if (length(fs)) {
+          ## 全量集合（filter=NULL）优先选 *.all.*；同组内按文件名版本号降序
+          bn <- tolower(basename(fs))
+          ord <- if (is.null(spec$filter)) {
+            order(!grepl("\\.all\\.", bn), -rank(bn, ties.method = "first"))
+          } else {
+            order(bn, decreasing = TRUE)
+          }
+          cand_files <- c(cand_files, fs[ord])
+        }
+      }
+      for (f in cand_files) {
+        df_try <- tryCatch(read_gmt_file(f), error = function(e) NULL)
+        if (is.null(df_try)) next
+        if (!is.null(spec$filter)) df_try <- df_try[grepl(spec$filter, df_try$term), , drop = FALSE]
+        if (nrow(df_try) > 0L) {
+          t2g <- df_try
+          picked_file <- f
+          break
+        }
+      }
     }
-    files <- sort(files, decreasing = TRUE)   # 版本号大的优先
-    f <- files[1]
-    t2g <- read_gmt_file(f)
-    if (!is.null(spec$filter)) t2g <- t2g[grepl(spec$filter, t2g$term), , drop = FALSE]
-    if (!nrow(t2g)) {
-      stop("集合 ", tok, " 过滤后为空（filter='", spec$filter, "'），检查 GMT 文件：", f,
-           call. = FALSE)
+
+    if (!is.null(t2g)) {
+      attr(t2g, "gmt_source") <- basename(picked_file)
+      note(sprintf("  [GMT] %-10s <- %s  (%d 个基因集, %d 条基因条目)",
+                   tok, basename(picked_file), length(unique(t2g$term)), nrow(t2g)))
+      add(up, t2g)
+      next
     }
-    note(sprintf("  [GMT] %-10s <- %s  (%d 个基因集, %d 条基因条目)",
-                 tok, basename(f), length(unique(t2g$term)), nrow(t2g)))
-    add(up, t2g)
+
+    ## 二级离线兜底：msigdbr R 包（装在 R 库中，不受工作区沙箱限制）
+    t2g_m <- resolve_msigdbr_fallback(up, species_key = species_key)
+    if (!is.null(t2g_m)) {
+      note(sprintf("  [msigdbr] %-10s <- %s  (%d 个基因集, %d 条基因条目)",
+                   tok, attr(t2g_m, "gmt_source"), length(unique(t2g_m$term)), nrow(t2g_m)))
+      add(up, t2g_m)
+      next
+    }
+
+    stop("找不到可读的集合 ", tok, " GMT（且本机未安装 msigdbr）。\n",
+         "当前可读 GMT 目录：", if (length(gmt_dirs)) paste(gmt_dirs, collapse = ", ") else "无", "\n",
+         "解决方法（任选其一，无需外网重新下载）：\n",
+         "  1) 将套件 skills/enrichment-analysis/data/ 或 skills/msigdb-pathway-gene-lookup/data/ 下的 *.gmt\n",
+         "     复制到当前工作区 ./gmt/ 目录，脚本会自动识别（或显式传 --gmt_dir=./gmt）；\n",
+         "  2) 直接用 --gmt=<本地 .gmt 文件路径>；\n",
+         "  3) 联网环境安装一次 install.packages('msigdbr') 作为离线 R 包兜底。",
+         call. = FALSE)
   }
   if (!length(out)) return(NULL)
+  src_tags <- unique(vapply(out, function(x) attr(x, "gmt_source") %||% "gmt", ""))
   res <- do.call(rbind, out)
   res <- res[!duplicated(paste(res$collection, res$term, res$gene)), , drop = FALSE]
+  attr(res, "gmt_source") <- paste(src_tags, collapse = ";")
   res
 }
 
@@ -814,4 +931,103 @@ print_args <- function(o) {
     note(sprintf("  %-18s = %s", k, o[[k]]))
   }
   invisible(NULL)
+}
+
+## ---- WGCNA 模块基因读取（供 ORA 01 步直接对接 wgcna-analysis）----------------
+read_wgcna_module_genes <- function(path, modules = character(0), combine = TRUE,
+                                    gene_col = NULL, module_col = NULL) {
+  df <- read_table_robust(path, "WGCNA 模块基因表")
+  gcol <- pick_col(df, gene_col, c("gene", "symbol", "gene_symbol", "gene_id"))
+  mcol <- pick_col(df, module_col, c("module", "color", "module_color", "modulecolor"))
+  if (is.na(gcol)) gcol <- pick_gene_col(df, gene_col)
+  if (is.na(gcol) || is.na(mcol)) {
+    stop("无法识别 WGCNA 模块表的基因列或模块颜色列（期望 gene, module）。可用列名：",
+         paste(names(df), collapse = ", "), call. = FALSE)
+  }
+  genes <- trimws(as.character(df[[gcol]]))
+  mods  <- sub("^ME", "", trimws(as.character(df[[mcol]])))
+  ok <- !is.na(genes) & nzchar(genes) & !is.na(mods) & nzchar(mods)
+  genes <- genes[ok]; mods <- mods[ok]
+  tab <- sort(table(mods), decreasing = TRUE)
+  avail_non_grey <- setdiff(names(tab), "grey")
+
+  req <- unique(sub("^ME", "", trimws(as.character(modules))))
+  req <- req[nzchar(req)]
+  if (!length(req)) {
+    stop("使用 --wgcna_modules 时必须显式指定 --modules=<颜色>（如 --modules=blue 或 --modules=blue,turquoise）。\n",
+         "该表可选的非 grey 模块颜色及基因数：\n  ",
+         paste(sprintf("%s (%d)", avail_non_grey, as.integer(tab[avail_non_grey])), collapse = ", "),
+         call. = FALSE)
+  }
+  missing_m <- setdiff(req, names(tab))
+  if (length(missing_m)) {
+    stop("WGCNA 模块表中不存在颜色：", paste(missing_m, collapse = ", "), "\n",
+         "可选模块：", paste(sprintf("%s (%d)", names(tab), as.integer(tab)), collapse = ", "),
+         call. = FALSE)
+  }
+  if ("grey" %in% req) {
+    note("⚠ 注意：已显式包含 grey 模块（WGCNA 未分配基因集合），通常不建议作为生物学功能模块解释。")
+  }
+
+  out <- list()
+  if (isTRUE(combine) && length(req) > 1L) {
+    nm <- paste(req, collapse = "_")
+    out[[nm]] <- unique(genes[mods %in% req])
+  } else {
+    for (m in req) {
+      out[[m]] <- unique(genes[mods == m])
+    }
+  }
+  out
+}
+
+## ---- GSEA 全基因排序硬闸门（严禁对指定基因子集运行 GSEA）---------------------
+validate_gsea_input <- function(deg_path, deg = NULL, gl = NULL, opt = list(),
+                                min_genes = 2000L, allow_small = FALSE) {
+  ## 1) 禁止传入 ORA / 子集类参数
+  bad_flags <- intersect(c("gene_list", "wgcna_modules", "modules", "direction",
+                           "ora_p", "ora_logfc", "split_by"), names(opt))
+  if (length(bad_flags)) {
+    stop("GSEA 只能对【全转录组全部基因按 logFC 排序】运行，不能用于指定基因集！\n",
+         "  检测到子集/筛选参数：", paste0("--", bad_flags, collapse = ", "), "\n",
+         "  若要对差异上调/下调基因、WGCNA 单个/多个模块或自定义基因列表做富集，请使用：\n",
+         "    01_enrich_ora.R（仅跑 GO / KEGG） -> 03_enrich_plot.R（同步出棒棒糖图 + 美化图）",
+         call. = FALSE)
+  }
+
+  ## 2) 拦截明显属于子集表的文件名
+  bn <- basename(deg_path)
+  if (grepl("(_DEG\\.csv$|_gene_modules\\.csv$|_hub_candidates\\.csv$|_input_genes\\.txt$)",
+            bn, ignore.case = TRUE)) {
+    stop("检测到子集输入文件：", bn, "\n",
+         "  GSEA 必须输入包含全转录组全部基因的完整排序表（例如 <prefix>_all.csv），\n",
+         "  不能对筛选后的 DEG 表或 WGCNA 模块基因表运行 GSEA。\n",
+         "  指定基因集请改用 01_enrich_ora.R（GO / KEGG）+ 03_enrich_plot.R（棒棒糖图 + 美化图）。",
+         call. = FALSE)
+  }
+
+  if (!is.null(gl)) {
+    n_g <- length(gl)
+    ## 3) 拦截单向子集（全正 = 仅上调，全负 = 仅下调）
+    n_pos <- sum(gl > 0, na.rm = TRUE)
+    n_neg <- sum(gl < 0, na.rm = TRUE)
+    if (n_pos == 0L || n_neg == 0L) {
+      stop("GSEA 输入被拒绝：排序值全部同号（>0 共 ", n_pos, " 个，<0 共 ", n_neg, " 个），\n",
+           "  疑似只包含上调基因或只包含下调基因的子集！\n",
+           "  GSEA 必须使用包含全部基因（同时含正负 logFC 与无差异基因）的完整排序列表。\n",
+           "  对上调/下调子集请改用 01_enrich_ora.R（--direction=up 或 --direction=down）+ 03_enrich_plot.R。",
+           call. = FALSE)
+    }
+
+    ## 4) 拦截基因数过少的子集（默认全转录组至少 2000 基因）
+    if (!isTRUE(allow_small) && n_g < min_genes) {
+      stop("GSEA 输入被拒绝：排序列表仅有 ", n_g, " 个基因（低于全基因门槛 ", as.integer(min_genes), "）。\n",
+           "  GSEA 只能对全部表达基因按 logFC 排序后做富集（如 <prefix>_all.csv），\n",
+           "  不能用于筛选后的差异基因子集或 WGCNA 模块基因。\n",
+           "  - 指定基因集请改用 01_enrich_ora.R（GO / KEGG）+ 03_enrich_plot.R（棒棒糖图 + 美化图）；\n",
+           "  - 若确为小型靶向检测面板且包含全部被测基因，请显式加 --allow_small_gsea=TRUE。",
+           call. = FALSE)
+    }
+  }
+  invisible(TRUE)
 }

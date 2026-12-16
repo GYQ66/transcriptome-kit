@@ -147,11 +147,10 @@ SYMBOL→ENTREZID 在 GSE62452 的 292 个基因上丢 7 个（2.4%）；
 走 KEGG REST。代理环境下 SSL 偶发失败（实测 bioconductor.org 一次
 `SSL connect error`、下一次就正常）。**每跑一个方向下载一次**，三个方向约 2~4 分钟。
 
-`--kegg=auto` 在线失败会自动退到本地 MSigDB 的 KEGG 子集，但要知道三件事：
+`--kegg=auto` 在线失败会自动退到本地 MSigDB 的 KEGG 离线子集，但要知道三件事：
 
-1. 那是 `KEGG_LEGACY`，固定 **186 条**（跨 v6.2 / v7.4 / v7.5.1 / v2026.1 都是 186 条）；
-2. **从来不含 `KEGG_PI3K_AKT_SIGNALING_PATHWAY`、`KEGG_TNF_SIGNALING_PATHWAY`**
-   ——不是版本问题，是 MSigDB 的 KEGG 子集本身就没有；
+1. 本套件内置的 `data/kegg.msigdb.v2026.1.Hs.symbols.gmt` 包含 **844 条**（`KEGG_LEGACY` 186 条 + `KEGG_MEDICUS` 658 条）；若旧环境只有 `KEGG_LEGACY` 则仅 186 条；
+2. 命名与在线 KEGG API 不同（`KEGG_LEGACY` 不含 `KEGG_PI3K_AKT_SIGNALING_PATHWAY`、`KEGG_TNF_SIGNALING_PATHWAY` 等整条信号通路，`KEGG_MEDICUS` 按机制流向拆分子通路）；
 3. 通路 ID 是 `KEGG_XXX` 而不是 `hsaXXXXX`。
 
 **退化了必须在回复里说明。**
@@ -441,11 +440,17 @@ GSEA 用 `_all.csv` 得 GO 8228/2567、KEGG 352/157、H 50/39。
 **给小鼠做富集前，先 `requireNamespace("org.Mm.eg.db")` 或确认 sqlite 在不在，
 不要把"没装包"报成"没富集结果"。**
 
-### 5.3 MSigDB GMT 从哪来
-按顺序找：`--gmt_dir` > 环境变量 `ENRICH_GMT_DIR` > 本技能 `data/` >
-`msigdb-pathway-gene-lookup` 技能的 `data/`（同套件内置 GMT）。
-后两处都有 `h.all./c1..c9.all.v2026.1.Hs.symbols.gmt`。
-GMT 只有 **人类 symbol** 版。
+### 5.3 MSigDB GMT 与断网/沙箱离线兜底
+按优先级自动查找**存在、可读且含 `*.gmt`** 的目录：
+`--gmt_dir` > `ENRICH_GMT_DIR` > 当前工作区 `./gmt` / `./data` / `./` >
+本技能自带 `skills/enrichment-analysis/data/`（内置轻量 Hallmark 50 条 + KEGG 844 条，共 ~318 KB）>
+`skills/msigdb-pathway-gene-lookup/data/`（全量 10 大集合）。
+
+- **沙箱无法访问外网且禁止 R 跨目录读取全局技能目录时**：
+  1. 推荐直接加 `--kegg=gmt` 跳过注定超时的外网 KEGG REST 请求；
+  2. 把 `skills/enrichment-analysis/data/*.gmt` 复制到当前工作区 `./gmt/`，脚本会自动发现，无需去外网重新下载；
+  3. 若在联网环境预装过 `install.packages("msigdbr")`，当 GMT 目录不可读（或小鼠需要原生小鼠基因符号）时，脚本会自动回退到 `msigdbr` 离线读取（R 包位于 R 库目录，不受工作区沙箱限制）。
+- 内置 GMT 为**人类 symbol** 版；小鼠样本未装 `msigdbr` 时需先在上游完成同源转换。
 
 ### 5.4 `clusterProfiler` 版本相关
 本机是 **4.18.2**。`GSEA`/`gseGO`/`gseKEGG` 都有 `...`，

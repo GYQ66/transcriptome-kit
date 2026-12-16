@@ -46,14 +46,15 @@ R_PAGES = {
 }
 
 CRAN_PKGS = [
-    "ggplot2", "pheatmap", "ggrepel", "data.table", "RSpectra",
+    "ggplot2", "dplyr", "pheatmap", "ggrepel", "data.table", "RSpectra",
     "ggprism", "survival", "survminer", "ggpubr", "ragg",
     "igraph", "ggraph", "tidygraph", "graphlayouts", "svglite",
     "VennDiagram", "png", "patchwork", "circlize", "devtools", "BiocManager", "WGCNA",
+    "e1071", "limSolve", "pracma",
 ]
 BIOC_PKGS = [
     "GEOquery", "limma", "Biobase", "sva", "DESeq2", "AnnotationDbi",
-    "clusterProfiler", "enrichplot", "DOSE", "fgsea",
+    "clusterProfiler", "enrichplot", "DOSE", "fgsea", "GSVA",
     "org.Hs.eg.db", "org.Mm.eg.db", "ComplexHeatmap", "impute", "preprocessCore", "GO.db",
 ]
 
@@ -65,6 +66,9 @@ def toolkit_root() -> str:
 # ---------------------------------------------------------------- R 探测
 
 def detect_r() -> str | None:
+    env_r = os.environ.get("RSCRIPT", "").strip()
+    if env_r and os.path.isfile(env_r):
+        return env_r
     exe = "Rscript.exe" if os.name == "nt" else "Rscript"
     hit = shutil.which(exe)
     if hit:
@@ -75,6 +79,7 @@ def detect_r() -> str | None:
             pats += [
                 f"{drive}:/Program Files/R/R-*/bin/x64/Rscript.exe",
                 f"{drive}:/Program Files/R/R-*/bin/Rscript.exe",
+                f"{drive}:/R/R-*/bin/x64/Rscript.exe",
                 f"{drive}:/R/*/R/bin/x64/Rscript.exe",
                 f"{drive}:/Users/*/AppData/Local/Programs/R/R-*/bin/x64/Rscript.exe",
             ]
@@ -114,7 +119,7 @@ m1 <- need_cran[sapply(need_cran, miss)]
 m2 <- need_bioc[sapply(need_bioc, miss)]
 cat('CRAN_MISS:', paste(m1, collapse = ','), '\n', sep = '')
 cat('BIOC_MISS:', paste(m2, collapse = ','), '\n', sep = '')
-cat('GH_MISS:', if (requireNamespace('gground', quietly = TRUE)) '' else 'gground', '\n', sep = '')
+cat('GH_MISS:', paste(c(if (!requireNamespace('gground', quietly = TRUE)) 'gground', if (!requireNamespace('IOBR', quietly = TRUE)) 'IOBR'), collapse = ','), '\n', sep = '')
 """.format(cran=", ".join(f"'{p}'" for p in CRAN_PKGS),
            bioc=", ".join(f"'{p}'" for p in BIOC_PKGS))
 
@@ -133,6 +138,11 @@ def check_packages(rscript: str) -> bool:
     m_cran = re.search(r"CRAN_MISS:[ \t]*(.*)", text)
     m_bioc = re.search(r"BIOC_MISS:[ \t]*(.*)", text)
     m_gh = re.search(r"GH_MISS:[ \t]*(.*)", text)
+    if out.returncode != 0 or not (m_cran and m_bioc and m_gh):
+        print(f"  ✗ R 包检查执行失败（退出码 {out.returncode}）")
+        if out.stderr:
+            print(out.stderr.strip())
+        return False
     ok = True
     for label, m, install in [
         ("CRAN", m_cran, "install.packages"),
@@ -145,13 +155,15 @@ def check_packages(rscript: str) -> bool:
             print(f"    安装：{install}(c({', '.join(repr(p) for p in miss)}))")
         else:
             print(f"  ✓ {label} 包齐全")
-    gh = (m_gh.group(1).strip() if m_gh else "")
-    if gh:
+    gh_miss = [p.strip() for p in (m_gh.group(1).strip().strip("'\"") if m_gh else "").split(",") if p.strip()]
+    if gh_miss:
         ok = False
-        print("  ✗ 缺 GitHub 包：gground")
-        print("    安装：devtools::install_github('dxsbiocc/gground')")
+        print(f"  ✗ 缺 GitHub 包：{', '.join(gh_miss)}")
+        gh_repos = {"gground": "dxsbiocc/gground", "IOBR": "IOBR/IOBR"}
+        for p in gh_miss:
+            print(f"    安装：devtools::install_github('{gh_repos.get(p, p)}')")
     else:
-        print("  ✓ GitHub 包（gground）齐全")
+        print("  ✓ GitHub 包（gground, IOBR）齐全")
     return ok
 
 
@@ -258,15 +270,19 @@ def offer_r_install(mirror_key: str, auto_yes: bool, print_url_only: bool) -> in
         print(f"  更多：{base}/bin/linux/")
         return 1
 
-    page = base + R_PAGES[osname]
+    page_suffix = R_PAGES.get(osname)
+    if not page_suffix:
+        print(f"\n未识别的操作系统（{osname}），请手动访问 CRAN：{base}/")
+        return 1
+    page = base + page_suffix
     print(f"\nR 下载地址（{mirror_key}）：{page}")
     if mirror_key != "tuna":
-        print(f"国内镜像（清华）        ：{MIRRORS['tuna'] + R_PAGES[osname]}")
+        print(f"国内镜像（清华）        ：{MIRRORS['tuna'] + page_suffix}")
 
     if print_url_only:
         url = resolve_installer(osname, base)
         print(f"最新安装包直链：{url or '（解析失败，请打开上方页面手动下载）'}")
-        return 1
+        return 0 if url else 1
 
     prompt = "是否现在自动下载 R 安装包？[y/N] "
     if auto_yes or ask(prompt):
@@ -335,7 +351,7 @@ def main() -> int:
             # 已装 R 但用户只想看最新安装包直链
             return offer_r_install(args.mirror, True, True)
     else:
-        print("  ✗ 未检测到 R（本套件 6 个技能中有 5 个依赖 R）")
+        print("  ✗ 未检测到 R（本套件 10 个技能中有 8 个依赖 R）")
         if args.print_download_url or not args.no_download:
             return offer_r_install(args.mirror, args.yes, args.print_download_url)
         return 1

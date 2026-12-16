@@ -27,8 +27,8 @@ bash <套件根>/skills/wgcna-analysis/scripts/run_wgcna.sh 01_wgcna.R \
 
 软阈值选择要求 signed R² ≥ 0.8、平均连接度 ≥ 1；未达标会保存阈值表并停止。检查网络结构后可显式指定 `--power=12` 等探索参数；报告标出实际拟合情况和显式选择原因，不能把未达标的网络称为符合无标度标准。
 
-连续性状用 `--numeric`，分类性状用 `--categorical`。分类按字典序水平编码，除首水平外输出各水平 one-vs-rest 指标；多分类的相关值不等于某水平与首水平的直接对比。顺序性状需先创建用户确认的数值编码再传入。空白、`?` 和 NA 保持缺失，每次检验按实际完整样本计算 n；二分类任一水平不足 5 个样本、完整样本/患者少于 20、常量或混杂设计会记录原因并跳过。时间和事件用于生存分析，含删失的观察时间不应当作普通连续性状解释。
+连续性状用 `--numeric`，分类性状（含二分类或多分类分组，即使原表为 `0`/`1` 编码）用 `--categorical`。分类按字典序水平编码：二分类仅对一个水平建独立检验并在热图中自动补全对照/参考组（不重复计入 BH）；多分类（≥3 个水平）对**全部水平**（含首水平，例如 `control`、`stage=I`、`grade=G1`）逐一输出 one-vs-rest 指标并全部显示在热图中，相关值代表该水平对其余全部水平的对比。顺序性状需先创建用户确认的数值编码再传入。空白、`?`、NA/N/A/NaN/null（不区分大小写）保持缺失，每次检验按实际完整样本计算 n；二分类任一水平不足 5 个样本、完整样本/患者少于 20、常量或混杂设计会记录原因并跳过。时间和事件用于生存分析，含删失的观察时间不应当作普通连续性状解释。
 
-主要产物：`_modules.pdf`、`_soft_threshold.pdf`、`_sample_tree.pdf`、`_module_traits.pdf`；`_module_traits.csv` 含 partial r、回归效应、P、BH q、n、患者数和状态。二分类热图同时显示两组（例如 normal、tumor），补集组的 r 和效应取相反数，P/q/n 相同，仍只算一个独立检验。`_module_traits_heatmap.csv` 保存完整展示列，`display_role` 与 `tested_trait` 标明补集及其原始检验；统计汇总和 BH 使用原始 `_module_traits.csv`。`_hub_candidates.csv` 按模块内绝对 kME 排序，属于候选而非经验证的因果 hub。grey 为未分配基因，不做模块关联。BH 校正在本次全部非 grey 模块 × 性状检验上执行；不同组合的模块颜色无对应关系，跨队列结论需另做模块保留验证。`_network.rds`、`_parameters.csv`、`_trait_encoding.csv` 和 `_sessionInfo.txt` 保存复算依据。
+主要产物：`_modules.pdf`、`_soft_threshold.pdf`、`_sample_tree.pdf`、`_module_traits.pdf`；`_module_traits.csv` 含 partial r、回归效应、P、BH q、n、患者数和状态。二分类热图同时显示两组（例如 control/case、normal/tumor），补集组的 r 和效应取相反数，P/q/n 相同，仍只算一个独立检验；多分类热图完整显示全部水平。`_module_traits_heatmap.csv`（及 `_network.rds` 中的 `heatmap_associations`）保存完整展示列，`display_role` 与 `tested_trait` 标明补集及其原始检验；**自定义重绘热图应读取 `_module_traits_heatmap.csv`**，统计汇总和 BH 使用原始 `_module_traits.csv`。`_hub_candidates.csv` 按模块内绝对 kME 排序，属于候选而非经验证的因果 hub。grey 为未分配基因，不做模块关联。BH 校正在本次全部非 grey 模块 × 性状检验上执行；不同组合的模块颜色无对应关系，跨队列结论需另做模块保留验证。`_network.rds`、`_parameters.csv`、`_trait_encoding.csv` 和 `_sessionInfo.txt` 保存复算依据。
 
 依赖：WGCNA、data.table、pheatmap；WGCNA 的 Bioconductor 依赖包括 impute、preprocessCore、GO.db。环境安装见根目录 INSTALL.md。

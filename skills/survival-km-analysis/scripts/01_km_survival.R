@@ -382,6 +382,83 @@ dec <- c(
 )
 dec_path <- file.path(outdir, paste0(prefix, "_km_decision.txt"))
 writeLines(dec, dec_path, useBytes = TRUE)
+
+.tk_repro <- file.path(dirname(SELF_DIR), "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  .code_file <- file.path(outdir, paste0(prefix, "_01_km_code.R"))
+  tk_write_repro_code(
+    out_file    = .code_file,
+    step_title  = paste0("单基因/风险评分 Kaplan-Meier 生存分析 (", gene_label, ")"),
+    skill_name  = "survival-km-analysis",
+    script_name = "01_km_survival.R",
+    packages    = c("survival", "survminer", "ggplot2"),
+    params      = list(
+      expr = expr_path, clin = clin_path, table = tab_path,
+      gene = gene_label, score_col = score_col,
+      time_col = tcol, event_col = ecol,
+      time_in = time_in, time_out = time_out, time_div = time_div,
+      min_time = min_time, mode_requested = mode_req, mode_used = mode_used,
+      cutoff = final_cut, pct = pct, p_threshold = p_th, minprop = minprop,
+      style = style, conf_int = conf_int, risk_table = risk_table,
+      hr_on_plot = hr_on_plot, width = width, height = height, dpi = dpi,
+      outdir = outdir, prefix = prefix
+    ),
+    sections = list(
+      list(
+        title    = "读取生存数据与时间单位统一",
+        comments = c(
+          "根据输入模式读取表达矩阵+临床表或单表，筛选有效随访时间（> min_time）",
+          "并将输入时间单位统一换算为目标展示单位（year / month / day）。"
+        ),
+        code = c(
+          "df_km <- read.csv(file.path(params$outdir, paste0(params$prefix, \"_group_map.csv\")), stringsAsFactors = FALSE)",
+          "df_km$group <- factor(df_km$group, levels = c(\"Low\", \"High\"))"
+        )
+      ),
+      list(
+        title    = "分组拟合与 Log-rank / Cox 回归检验",
+        comments = c(
+          paste0("最终采用分组策略：", mode_used, "（截断值 = ", signif(final_cut, 6), "）。"),
+          "使用 survfit 拟合 Kaplan-Meier 生存曲线，survdiff 计算 log-rank p 值，coxph 估算 HR 及 95% CI。"
+        ),
+        code = c(
+          "fit <- survival::survfit(survival::Surv(time, event) ~ group, data = df_km)",
+          "sd_res <- survival::survdiff(survival::Surv(time, event) ~ group, data = df_km)",
+          "p_logrank <- stats::pchisq(sd_res$chisq, df = length(sd_res$n) - 1L, lower.tail = FALSE)",
+          "cox_fit <- survival::coxph(survival::Surv(time, event) ~ group, data = df_km)",
+          "cox_sum <- summary(cox_fit)",
+          "message(sprintf(\"log-rank p = %.4g, HR (High vs Low) = %.3f\", p_logrank, cox_sum$conf.int[1, 1]))"
+        )
+      ),
+      list(
+        title    = "绘制并导出 Kaplan-Meier 生存曲线",
+        comments = c("按最终确认的版式、置信区间与风险表配置导出 PDF 与 PNG 图件。"),
+        code = c(
+          "p_km <- survminer::ggsurvplot(",
+          "  fit, data = df_km,",
+          "  pval = TRUE, conf.int = params$conf_int,",
+          "  risk.table = params$risk_table,",
+          "  legend.labs = c(\"Low\", \"High\"),",
+          "  xlab = paste0(\"Time (\", params$time_out, \")\")",
+          ")",
+          "print(p_km)"
+        )
+      )
+    ),
+    outputs = c(
+      na.omit(c(out_pdf, out_png)),
+      stats_path, dec_path, gmap_path, .code_file
+    ),
+    wrapper = "skills/survival-km-analysis/scripts/run_surv.sh"
+  )
+  cat(sprintf("[out] 最终代码: %s\n", .code_file))
+}
+
 cat(sprintf("[out] 统计: %s\n[out] 决策: %s\n[out] 分组: %s\n", stats_path, dec_path, gmap_path))
 cat("\n", paste(dec, collapse = "\n"), "\n", sep = "")
 cat("=======================================================\n")

@@ -35,23 +35,21 @@ t0 <- Sys.time()
   stop("找不到 lib_enrich_common.R。已试：\n  ", paste(unique(cand), collapse = "\n  "),
        "\n请用 run_enrich.sh 启动本脚本。", call. = FALSE)
 }
-source(.find_lib())
+source(.find_lib(), encoding = "UTF-8")
 
 USAGE <- '
-01_enrich_ora.R —— 过表达富集分析（GO / KEGG / MSigDB GMT）
+01_enrich_ora.R —— 指定基因集的过表达富集分析（ORA：GO / KEGG，可选 MSigDB GMT）
 
-输入（三选一）：
+输入（四选一，可与 --universe 搭配指定背景基因）：
   --geo_dir=<目录>        ★ 直接从 geo-microarray-analysis 的差异分析产物接手。
   --geo_prefix=<前缀>     geo 02_deg_plots.R 的 --prefix（不给就自动找目录里唯一的一个）。
-                          会自动认出 ORA 吃 <前缀>_DEG.csv、GSEA 吃 <前缀>_all.csv，
-                          并自动对上 gene/logFC/p/change 列名；默认**不再二次筛选**，
-                          all/up/down 三套直接按 geo 的 change 列拆（无符号问题）。
   --geo_manifest=<文件>   直接给 <前缀>_for_enrichment.txt（geo 02 会生成）
-  --gene_list=<文件>     直接给基因列表（每行一个，或用逗号/空白分隔）。给了它就跑一套名为
-                         --list_name（默认 list）的结果。
-  --deg=<差异分析表>     给差异分析表（csv/txt），按 --ora_p / --ora_p_type / --ora_logfc
-                         筛出显著基因，再按 --direction 拆成 all / up / down 三套。
-                         （--deg 显式给出时优先于 --geo_dir 的自动识别）
+  --deg=<差异分析表>     给差异分析表（csv/txt），配合 --direction=up / down / all 挑选指定子集。
+  --wgcna_modules=<文件> ★ 直接读取 wgcna-analysis 产出的 <prefix>_gene_modules.csv（gene,module 两列），
+                         配合 --modules=blue 或 --modules=blue,turquoise 对指定颜色模块做 GO/KEGG 富集。
+  --modules=<颜色列表>    WGCNA 模块颜色（逗号分隔，如 blue 或 blue,turquoise；不给则列出可选模块）
+  --wgcna_combine=TRUE   指定多个 WGCNA 颜色时是否合并为一个基因集（TRUE=合并，FALSE=逐模块分别富集）
+  --gene_list=<文件>     直接给基因列表（每行一个，或用逗号/空白分隔）；结果命名由 --list_name 指定。
 
 物种与 ID：
   --species=human|mouse  默认 human（也接受 hsa/mmu/人/小鼠）
@@ -61,21 +59,21 @@ USAGE <- '
   --logfc_col=logFC      差异表里 logFC 列（默认自动识别）
   --p_col=               差异表里 p 值列（默认自动识别 adj.P.Val -> P.Value）
 
-筛显著基因（只影响 ORA 的输入基因，不影响 GSEA）：
+筛显著基因（仅 --deg 模式生效）：
   --ora_p=0.05           显著性阈值
   --ora_p_type=auto      auto | adj.P.Val | P.Value
   --ora_logfc=0          |logFC| 阈值（0 = 不筛）
-  --direction=all,up,down  要跑哪几套
-  --split_by=logfc       logfc（按 --ora_logfc 拆 up/down）| change（按 geo 的 change 列拆，
-                         UP/DOWN/NOT，geo 模式下自动启用）
+  --direction=all,up,down  要跑哪几套（例如只跑上调：--direction=up；只跑下调：--direction=down）
+  --split_by=logfc       logfc | change（geo 模式下自动按 change 列的 UP/DOWN 拆）
 
-富集方法与阈值：
-  --ont=ALL              GO 本体：ALL | BP | CC | MF
-  --kegg=auto            auto | online | gmt | none
-  --gmt_sets=            例如 H,C2 或 KEGG,GOBP（需 --gmt_dir 或默认目录里有 *.gmt）
-  --gmt=                直接指定 .gmt 文件（逗号分隔）
-  --gmt_dir=            GMT 所在目录
-  --universe=none        none（clusterProfiler 默认）| deg（输入表全部基因）；GEO 模式默认用 _all.csv 背景
+富集库与阈值（指定基因集默认只跑 GO + KEGG，不自动跑 GSEA 或 MSigDB）：
+  --go=TRUE              是否跑 GO（设 FALSE 或 --ont=NONE 可仅跑 KEGG）
+  --ont=ALL              GO 本体：ALL | BP | CC | MF | NONE
+  --kegg=auto            auto | online | gmt | none（设 none 可仅跑 GO）
+  --gmt_sets=            可选 MSigDB 集合（默认空，仅在用户明确需要时指定）
+  --gmt=                 直接指定 .gmt 文件（逗号分隔）
+  --gmt_dir=             GMT 所在目录
+  --universe=none        none | deg | <背景基因文件>（GEO 模式默认用 _all.csv 背景）
   --min_gs=10 --max_gs=500   基因集大小范围
   --pvalue=0.05 --padj=0.05 --qvalue=0.05   sig 列的判定口径（富集本身用 cutoff=1 算）
 
@@ -83,11 +81,16 @@ USAGE <- '
   --outdir=./enrich --prefix=<自动取输入文件名>
   --list_name=list       给 --gene_list 时这套结果的命名
   --export_sig=TRUE      是否额外导出只含显著条目的 *_sig.csv
-  --save_rdata=TRUE      是否保存 <prefix>_ORA.RData
+  --save_rdata=TRUE      是否保存 <prefix>_ORA_results.rds
 
 示例：
-  bash run_enrich.sh 01_enrich_ora.R --deg=GSE62452_T_all.csv --species=human \\
-    --outdir=./enrich --gmt_sets=H
+  # 1) 仅对差异上调基因做 GO + KEGG：
+  bash run_enrich.sh 01_enrich_ora.R --geo_dir=./geo_out --direction=up --outdir=./enrich
+  # 2) 对 WGCNA 蓝色+青色模块做 GO + KEGG：
+  bash run_enrich.sh 01_enrich_ora.R --wgcna_modules=./wgcna_out/wgcna_gene_modules.csv \\
+    --modules=blue,turquoise --species=human --outdir=./enrich_wgcna --prefix=wgcna
+  # 3) 仅跑 KEGG（不跑 GO）：
+  bash run_enrich.sh 01_enrich_ora.R --gene_list=my_genes.txt --go=FALSE --kegg=auto --outdir=./enrich
 '
 
 ## ---- 参数 -----------------------------------------------------------------
@@ -96,9 +99,12 @@ if (any(c("help", "h") %in% names(opt)) || !length(opt)) {
   cat(USAGE); quit(status = 0)
 }
 
-outdir   <- oa(opt, "outdir", "./enrich")
-deg_path <- oa(opt, "deg", NULL)
-list_path<- oa(opt, "gene_list", NULL)
+outdir      <- oa(opt, "outdir", "./enrich")
+deg_path    <- oa(opt, "deg", NULL)
+list_path   <- oa(opt, "gene_list", NULL)
+wgcna_path  <- oa(opt, "wgcna_modules", NULL)
+wgcna_mods  <- oa_list(opt, "modules", character(0))
+wgcna_comb  <- oa_lgl(opt, "wgcna_combine", TRUE)
 
 ## ---- 与 geo-microarray-analysis 对接（--geo_dir / --geo_prefix / --geo_manifest）----
 geo <- NULL
@@ -108,8 +114,8 @@ geo_mode <- !is.null(oa(opt, "geo_dir", NULL)) ||
 if (geo_mode) {
   geo <- resolve_geo_inputs(oa(opt, "geo_dir", NULL), oa(opt, "geo_prefix", NULL),
                             oa(opt, "geo_manifest", NULL), verbose = FALSE)
-  ## 显式 --deg / --gene_list 优先，geo 只负责填空
-  if (is.null(deg_path) && is.null(list_path)) {
+  ## 显式 --deg / --gene_list / --wgcna_modules 优先，geo 只负责填空
+  if (is.null(deg_path) && is.null(list_path) && is.null(wgcna_path)) {
     src <- tolower(oa(opt, "geo_ora_source", "deg"))
     deg_path <- if (src == "all") geo$all else geo$deg
   }
@@ -130,14 +136,14 @@ if (geo_mode) {
   if (!("outdir" %in% names(opt)) && !is.null(geo$dir)) opt$outdir <- file.path(geo$dir, "enrich")
 }
 
-if (is.null(deg_path) && is.null(list_path)) {
-  stop("必须给 --geo_dir=（从 GEO 差异分析接手）、--gene_list=<基因列表>、"
-       , "--deg=<差异分析表> 三者之一。", call. = FALSE)
+if (is.null(deg_path) && is.null(list_path) && is.null(wgcna_path)) {
+  stop("必须给 --geo_dir=、--deg=<差异分析表>、--wgcna_modules=<模块表> 或 --gene_list=<基因列表> 之一。",
+       call. = FALSE)
 }
 outdir <- oa(opt, "outdir", outdir)
 prefix <- oa(opt, "prefix", NULL)
 if (is.null(prefix) || !nzchar(prefix)) {
-  src <- if (!is.null(deg_path)) deg_path else list_path
+  src <- if (!is.null(deg_path)) deg_path else if (!is.null(wgcna_path)) wgcna_path else list_path
   prefix <- sub("\\.(csv|txt|tsv)$", "", basename(src), ignore.case = TRUE)
 }
 
@@ -146,6 +152,7 @@ sp       <- resolve_species(oa(opt, "species", "human"),
 id_type  <- toupper(oa(opt, "id_type", "SYMBOL"))
 directions <- oa_list(opt, "direction", c("all", "up", "down"))
 ont      <- toupper(oa(opt, "ont", "ALL"))
+run_go_flag <- oa_lgl(opt, "go", TRUE) && (ont != "NONE")
 kegg_mode<- tolower(oa(opt, "kegg", "auto"))
 ora_p    <- oa_num(opt, "ora_p", 0.05)
 ora_logfc<- oa_num(opt, "ora_logfc", 0)
@@ -164,6 +171,9 @@ list_name  <- oa(opt, "list_name", "list")
 gmt_tokens <- oa_list(opt, "gmt_sets", character(0))
 gmt_files  <- oa_list(opt, "gmt", character(0))
 gmt_dirs   <- oa_list(opt, "gmt_dir", character(0))
+if (!run_go_flag && kegg_mode == "none" && !length(gmt_tokens) && !length(gmt_files)) {
+  stop("GO、KEGG 与 GMT 全被关闭，至少需要启用一项（例如默认 GO/KEGG）。", call. = FALSE)
+}
 
 dir_create(outdir)
 start_log(file.path(outdir, paste0(prefix, "_01_ORA.log")))
@@ -176,16 +186,17 @@ check_env()
 note("")
 
 ## ---- 需要哪些 R 包 ---------------------------------------------------------
-need <- c("clusterProfiler", "AnnotationDbi")
+need_orgdb <- run_go_flag || (kegg_mode %in% c("auto", "online")) || (id_type != "SYMBOL")
+need <- c("clusterProfiler", if (need_orgdb) "AnnotationDbi")
 for (p in need) if (!requireNamespace(p, quietly = TRUE)) {
   stop("缺少 R 包：", p, call. = FALSE)
 }
 suppressPackageStartupMessages({
   library(clusterProfiler)
-  library(AnnotationDbi)
+  if (need_orgdb) library(AnnotationDbi)
 })
 note("物种：", sp$label, "  OrgDb=", sp$orgdb, "  KEGG=", sp$kegg)
-orgdb <- load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL))
+orgdb <- if (need_orgdb) load_orgdb(sp$orgdb, oa(opt, "orgdb_sqlite", NULL)) else NULL
 
 ## ---- 组装基因集 -----------------------------------------------------------
 ## sets: named list，名字就是输出的方向标签
@@ -201,6 +212,17 @@ if (!is.null(list_path)) {
   sets[[list_name]] <- gl
   note(sprintf("[基因集] %-10s <- %s（直接给的列表，%d 个基因）",
                list_name, basename(list_path), length(gl)))
+}
+
+if (!is.null(wgcna_path)) {
+  w_sets <- read_wgcna_module_genes(wgcna_path, modules = wgcna_mods, combine = wgcna_comb,
+                                    gene_col = oa(opt, "gene_col", NULL),
+                                    module_col = oa(opt, "module_col", NULL))
+  for (wnm in names(w_sets)) {
+    sets[[wnm]] <- w_sets[[wnm]]
+    note(sprintf("[WGCNA] %-10s <- %s（模块 %s，%d 个基因）",
+                 wnm, basename(wgcna_path), wnm, length(w_sets[[wnm]])))
+  }
 }
 
 if (!is.null(deg_path)) {
@@ -286,13 +308,11 @@ if (!is.null(deg_path)) {
         stop("不认识的 --direction 取值：", d, "（可用 all / up / down / deg）", call. = FALSE)
       }
     }
-    note(sprintf("  all(%d) = up(%d) + down(%d)  %s",
-                 length(sets[["all"]]),
-                 if (is.null(sets[["up"]])) 0L else length(sets[["up"]]),
-                 if (is.null(sets[["down"]])) 0L else length(sets[["down"]]),
-                 if (length(sets[["all"]]) ==
-                     (if (is.null(sets[["up"]])) 0L else length(sets[["up"]])) +
-                     (if (is.null(sets[["down"]])) 0L else length(sets[["down"]]))) "✓" else "⚠ 对不上"))
+    if (all(c("all", "up", "down") %in% names(sets))) {
+      note(sprintf("  all(%d) = up(%d) + down(%d)  %s",
+                   length(sets[["all"]]), length(sets[["up"]]), length(sets[["down"]]),
+                   if (length(sets[["all"]]) == length(sets[["up"]]) + length(sets[["down"]])) "✓" else "⚠ 对不上"))
+    }
   } else {
   ## 注意：--ora_logfc 对 all 也生效，这样 all 恒等于 up ∪ down，三套结果的基因数能对上账。
   ## （若想让 all = 全部显著基因、不管 logFC，就写 --ora_logfc=0。）
@@ -359,6 +379,32 @@ if (!is.null(deg_path)) {
   }
 } else {
   universe <- NULL
+  if (universe_mode == "geo_all") {
+    if (is.null(geo$all) || !file.exists(geo$all)) stop("GEO all-tested results are required for --universe=geo_all", call. = FALSE)
+    udat <- read_table_robust(geo$all, "ORA 背景表")
+    u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
+    if (is.na(u_gene_col)) stop("无法从 GEO all.csv 中识别背景基因列", call. = FALSE)
+    universe <- unique(as.character(udat[[u_gene_col]]))
+    universe <- universe[!is.na(universe) & nzchar(universe)]
+    note("[背景集] GEO 分析默认使用所有被检验基因：", length(universe), " 个")
+  } else if (universe_mode == "deg") {
+    stop("--universe=deg 需要同时提供 --deg=<差异分析表>。", call. = FALSE)
+  } else if (universe_mode != "none") {
+    if (file.exists(universe_mode)) {
+      if (grepl("\\.(csv|tsv)$", universe_mode, ignore.case = TRUE)) {
+        udat <- read_table_robust(universe_mode, "ORA 背景表")
+        u_gene_col <- pick_gene_col(udat, oa(opt, "gene_col", NULL))
+        if (is.na(u_gene_col)) stop("无法从背景表识别基因列", call. = FALSE)
+        universe <- unique(trimws(as.character(udat[[u_gene_col]])))
+      } else {
+        universe <- unique(trimws(readLines(universe_mode, warn = FALSE)))
+      }
+      universe <- universe[nzchar(universe)]
+      note("[背景集] 来自文件 ", universe_mode, "：", length(universe), " 个基因")
+    } else {
+      stop("--universe 只能是 none / deg / 一个基因列表文件路径", call. = FALSE)
+    }
+  }
 }
 
 sets <- sets[vapply(sets, length, 1L) > 0]
@@ -391,9 +437,8 @@ to_entrez <- function(genes, tag) {
   if (id_type == "ENTREZID") {
     return(list(entrez = genes, map = NULL, n_in = length(genes), n_out = length(genes)))
   }
-  if (id_type == "SYMBOL" && !requireNamespace("org.Hs.eg.db", quietly = TRUE) &&
-      !requireNamespace(sp$orgdb, quietly = TRUE)) {
-    stop("需要物种注释包做 ID 转换。", call. = FALSE)
+  if (is.null(orgdb)) {
+    return(list(entrez = character(0), map = NULL, n_in = length(genes), n_out = 0L))
   }
   res <- suppressWarnings(suppressMessages(
     try(clusterProfiler::bitr(genes, fromType = id_type, toType = "ENTREZID",
@@ -446,17 +491,17 @@ t2g <- NULL
 if (length(gmt_tokens) || length(gmt_files)) {
   note("")
   note("[MSigDB 集合]")
-  t2g <- resolve_gmt(gmt_tokens, gmt_dirs, gmt_files)
+  t2g <- resolve_gmt(gmt_tokens, gmt_dirs, gmt_files, species_key = sp$key)
   if (!is.null(t2g)) {
     note(sprintf("  合计 %d 个基因集 / %d 个唯一基因",
                  length(unique(t2g$term)), length(unique(t2g$gene))))
   }
 }
-## KEGG 离线兜底所需
+## KEGG 离线兜底所需（本地 GMT -> msigdbr）
 kegg_gmt <- NULL
 ensure_kegg_gmt <- function() {
   if (!is.null(kegg_gmt)) return(kegg_gmt)
-  t <- try(resolve_gmt("KEGG", gmt_dirs, character(0)), silent = TRUE)
+  t <- try(resolve_gmt("KEGG", gmt_dirs, character(0), species_key = sp$key), silent = TRUE)
   if (inherits(t, "try-error") || is.null(t)) return(NULL)
   kegg_gmt <<- t
   t
@@ -488,38 +533,56 @@ for (nm in names(sets)) {
   } else {
     setNames(entrez, entrez)
   }
-  ## GMT 用哪一版的基因列表
-  genes_symbol <- if (id_type == "SYMBOL") genes else {
-    m <- sym_map; names(m) <- as.character(conv$map$ENTREZID)
-    inv <- setNames(names(m), as.character(m))
-    unname(inv[entrez])
+  ## GMT 用哪一版的 SYMBOL 基因列表（修复 ENTREZID 崩溃与 ENSEMBL 键错配）
+  genes_symbol <- if (id_type == "SYMBOL") {
+    genes
+  } else if (!is.null(orgdb) && length(entrez)) {
+    sym_conv <- suppressWarnings(suppressMessages(
+      try(clusterProfiler::bitr(entrez, fromType = "ENTREZID", toType = "SYMBOL",
+                                OrgDb = orgdb, drop = TRUE), silent = TRUE)
+    ))
+    if (!inherits(sym_conv, "try-error") && !is.null(sym_conv) && nrow(sym_conv)) {
+      sym_map <- setNames(as.character(sym_conv$SYMBOL), as.character(sym_conv$ENTREZID))
+      unique(as.character(sym_conv$SYMBOL))
+    } else {
+      character(0)
+    }
+  } else {
+    character(0)
   }
-  genes_symbol <- genes_symbol[!is.na(genes_symbol)]
+  genes_symbol <- genes_symbol[!is.na(genes_symbol) & nzchar(genes_symbol)]
 
-  writeLines(entrez, file.path(outdir, sprintf("%s_ORA_%s_input_entrez.txt", prefix, nm)),
-             useBytes = TRUE)
+  if (length(entrez)) {
+    writeLines(entrez, file.path(outdir, sprintf("%s_ORA_%s_input_entrez.txt", prefix, nm)),
+               useBytes = TRUE)
+  }
 
   ## --- GO ---
-  ego <- run_go(entrez)
-  df_go <- for_go <- NULL
-  if (!inherits(ego, "try-error") && !is.null(ego)) {
-    ## ★ ont="ALL" 时 enrichGO 自己带 ONTOLOGY 列；
-    ##   ont="BP"/"CC"/"MF" 时**没有这一列**，必须自己补上 ——
-    ##   否则 ONTOLOGY 全空，03 出图时 `dat[dat$ONTOLOGY == NA, ]` 会造出一行全 NA。
-    for_go <- as_result_df(ego, if (ont == "ALL") NULL else ont)
-    if (!is.null(for_go)) {
-      df_go <- add_gene_name(mark_sig(order_cols(for_go), sig_p, sig_padj, sig_q), sym_map)
+  ego <- NULL; df_go <- for_go <- NULL
+  if (run_go_flag) {
+    ego <- run_go(entrez)
+    if (!inherits(ego, "try-error") && !is.null(ego)) {
+      ## ★ ont="ALL" 时 enrichGO 自己带 ONTOLOGY 列；
+      ##   ont="BP"/"CC"/"MF" 时**没有这一列**，必须自己补上 ——
+      ##   否则 ONTOLOGY 全空，03 出图时 `dat[dat$ONTOLOGY == NA, ]` 会造出一行全 NA。
+      for_go <- as_result_df(ego, if (ont == "ALL") NULL else ont)
+      if (!is.null(for_go)) {
+        df_go <- add_gene_name(mark_sig(order_cols(for_go), sig_p, sig_padj, sig_q), sym_map)
+      }
     }
-  }
-  n_go <- if (is.null(df_go)) 0L else sum(df_go$sig)
-  note(sprintf("GO(%s)   ：被检验条目 %5d，其中显著 %4d 条",
-               ont, if (is.null(df_go)) 0L else nrow(df_go), n_go))
-  if (!is.null(df_go)) {
-    write_csv_out(df_go, file.path(outdir, sprintf("%s_GO_%s.csv", prefix, nm)))
-    if (export_sig) {
-      s <- df_go[df_go$sig, , drop = FALSE]
-      write_csv_out(s, file.path(outdir, sprintf("%s_GO_%s_sig.csv", prefix, nm)))
+    n_go <- if (is.null(df_go)) 0L else sum(df_go$sig)
+    note(sprintf("GO(%s)   ：被检验条目 %5d，其中显著 %4d 条",
+                 ont, if (is.null(df_go)) 0L else nrow(df_go), n_go))
+    if (!is.null(df_go)) {
+      write_csv_out(df_go, file.path(outdir, sprintf("%s_GO_%s.csv", prefix, nm)))
+      if (export_sig) {
+        s <- df_go[df_go$sig, , drop = FALSE]
+        write_csv_out(s, file.path(outdir, sprintf("%s_GO_%s_sig.csv", prefix, nm)))
+      }
     }
+  } else {
+    n_go <- 0L
+    note("GO           ：跳过（--go=FALSE 或 --ont=NONE）")
   }
 
   ## --- KEGG ---
@@ -556,16 +619,16 @@ for (nm in names(sets)) {
             d <- mark_sig(order_cols(as_result_df(e2, "KEGG")), sig_p, sig_padj, sig_q)
             d$collection <- "KEGG"
             df_kegg <- d
-            kegg_src <- "gmt(MSigDB KEGG_LEGACY)"
-            note("⚠ 在线 KEGG 不可用，已回退到本地 MSigDB 的 KEGG 子集。")
-            note("  注意：MSigDB 的 KEGG 子集是 KEGG_LEGACY（186 条），",
-                 "**不含 KEGG_PI3K_AKT_SIGNALING_PATHWAY、KEGG_TNF_SIGNALING_PATHWAY**；",
-                 "通路 ID 也不是 hsaXXXXX 形式。")
+            src_tag <- attr(kg, "gmt_source") %||% "MSigDB KEGG GMT"
+            kegg_src <- paste0("offline(", src_tag, ")")
+            note(sprintf("⚠ 在线 KEGG 不可用，已回退到离线 KEGG 基因集：%s（共 %d 条通路）。",
+                         src_tag, length(unique(kg$term))))
+            note("  提示：离线 KEGG 使用 MSigDB 通路名（KEGG_*），ID 非 hsaXXXXX 形式。")
           }
         }
       } else {
-        note("⚠ KEGG 在线失败且本地没有可用的 KEGG GMT，本次跳过 KEGG。",
-             "（可用 --gmt_dir 指向含 c2.all.v*.Hs.symbols.gmt 的目录）")
+        note("⚠ KEGG 在线失败且未找到可读离线 KEGG 基因集，本次跳过 KEGG。",
+             "（可将套件内置的 kegg.msigdb.*.gmt 复制到当前工作区 ./gmt/，或传 --gmt_dir=，或安装 msigdbr）")
       }
     }
   }
@@ -587,10 +650,10 @@ for (nm in names(sets)) {
   df_gmt <- NULL
   if (!is.null(t2g)) {
     kind <- gmt_id_kind(t2g, genes_symbol, entrez)
-    g_u <- if (kind == "symbol") genes_symbol else entrez
-    g_u <- intersect(g_u, unique(t2g$gene))
+    g_src <- if (kind == "symbol") genes_symbol else entrez
+    g_u <- intersect(g_src, unique(t2g$gene))
     note(sprintf("GMT：输入基因按 %s 解释，其中 %d / %d 出现在集合里",
-                 kind, length(g_u), length(genes_symbol)))
+                 kind, length(g_u), length(g_src)))
     if (length(g_u)) {
       g_uni <- if (is.null(universe_raw)) NULL else if (gmt_id_kind(t2g, genes_symbol, entrez) == "symbol")
         intersect(universe_raw, unique(t2g$gene)) else intersect(universe_entrez, unique(t2g$gene))
@@ -644,7 +707,103 @@ if (save_rdata) {
 
 note("")
 note("产出目录：", normalizePath(outdir, mustWork = FALSE))
-note("下一步出美化图：")
-note(sprintf("  bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s",
-             outdir, prefix, names(sets)[1]))
+plot_dbs <- c(if (run_go_flag) "GO", if (kegg_mode != "none") "KEGG")
+if (!length(plot_dbs)) plot_dbs <- "GMT"
+note("下一步同步出美化主图 + 分开版 GO/KEGG 棒棒糖图：")
+note(sprintf("  bash run_enrich.sh 03_enrich_plot.R --in_dir=%s --prefix=%s --direction=%s --db=%s",
+             outdir, prefix, names(sets)[1], paste(plot_dbs, collapse = ",")))
+## ---- 导出本步骤最终版可复现代码（仅记录最终成功版本）---------------------
+.tk_repro <- file.path(dirname(.find_lib()), "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  code_file <- file.path(outdir, paste0(prefix, "_01_ora_code.R"))
+  .use_sqlite <- !is.null(oa(opt, "orgdb_sqlite", NULL))
+  .ora_pkgs <- c("clusterProfiler",
+                 if (need_orgdb) "AnnotationDbi",
+                 if (need_orgdb && !.use_sqlite) sp$orgdb)
+  .ora_secs <- list(
+    list(
+      title = "1. 逐基因集读取本次最终输入基因清单",
+      comments = c("所有最终确认的子集（如差异上/下调或 WGCNA 颜色模块）已落盘至 *_ORA_<set>_input_genes.txt"),
+      code = c(
+        "gene_sets <- setNames(lapply(params$sets_run, function(nm) {",
+        "  readLines(file.path(params$outdir, sprintf('%s_ORA_%s_input_genes.txt', params$prefix, nm)), warn = FALSE)",
+        "}), params$sets_run)"
+      )
+    )
+  )
+  if (run_go_flag || kegg_mode != "none") {
+    .ora_secs[[length(.ora_secs) + 1L]] <- list(
+      title = "2. 逐基因集执行 GO / KEGG 过表达富集（cutoff = 1 保留完整检验表）",
+      comments = c(
+        "先以 pvalueCutoff = 1, qvalueCutoff = 1 保留全部被检验通路，再统一按阈值标记 sig",
+        if (kegg_mode == "gmt") "当前 KEGG 为离线 GMT 模式（使用内置 MSigDB KEGG 基因集）"
+        else if (kegg_mode == "auto") "KEGG 优先在线 enrichKEGG，离线自动回退 clusterProfiler::enricher()"
+        else "仅运行已开启的富集库"
+      ),
+      code = c(
+        "ora_results <- lapply(names(gene_sets), function(nm) {",
+        "  genes <- gene_sets[[nm]]",
+        if (need_orgdb && !.use_sqlite) c(
+          "  orgdb_obj <- get(params$orgdb)",
+          "  entrez <- if (params$id_type == 'ENTREZID') genes else unique(clusterProfiler::bitr(genes, fromType = params$id_type, toType = 'ENTREZID', OrgDb = orgdb_obj, drop = TRUE)$ENTREZID)"
+        ) else if (need_orgdb && .use_sqlite) c(
+          "  orgdb_obj <- AnnotationDbi::loadDb(params$orgdb_sqlite)",
+          "  entrez <- if (params$id_type == 'ENTREZID') genes else unique(clusterProfiler::bitr(genes, fromType = params$id_type, toType = 'ENTREZID', OrgDb = orgdb_obj, drop = TRUE)$ENTREZID)"
+        ) else "  entrez <- character(0)",
+        if (run_go_flag) c(
+          "  ego <- clusterProfiler::enrichGO(gene = entrez, OrgDb = orgdb_obj, keyType = 'ENTREZID',",
+          "                                   ont = params$ont, pAdjustMethod = 'BH', pvalueCutoff = 1, qvalueCutoff = 1,",
+          "                                   minGSSize = params$min_gs, maxGSSize = params$max_gs)"
+        ) else "  ego <- NULL",
+        if (kegg_mode %in% c("auto", "online")) c(
+          "  ekegg <- try(clusterProfiler::enrichKEGG(gene = entrez, organism = params$kegg_organism, keyType = 'kegg',",
+          "                                           pAdjustMethod = 'BH', pvalueCutoff = 1, qvalueCutoff = 1,",
+          "                                           minGSSize = params$min_gs, maxGSSize = params$max_gs), silent = TRUE)"
+        ) else "  ekegg <- NULL",
+        "  list(GO = ego, KEGG = ekegg)",
+        "})",
+        "names(ora_results) <- names(gene_sets)"
+      )
+    )
+  }
+  .ora_outs <- c(
+    paste0(prefix, "_ORA_summary.csv"),
+    paste0(prefix, "_ORA_summary.txt"),
+    if (save_rdata) paste0(prefix, "_ORA_results.rds"),
+    unlist(lapply(names(sets), function(nm) {
+      c(
+        if (!is.null(all_res[[nm]]$GO)) sprintf("%s_GO_%s.csv", prefix, nm),
+        if (!is.null(all_res[[nm]]$KEGG)) sprintf("%s_KEGG_%s.csv", prefix, nm),
+        if (!is.null(all_res[[nm]]$GMT)) sprintf("%s_GMT_%s.csv", prefix, nm)
+      )
+    })),
+    basename(code_file)
+  )
+  tk_write_repro_code(
+    out_file = code_file,
+    step_title = "指定基因集 ORA 过表达富集分析（GO / KEGG）",
+    skill_name = "enrichment-analysis",
+    script_name = "01_enrich_ora.R",
+    packages = .ora_pkgs,
+    params = list(
+      deg = deg_path, gene_list = list_path, wgcna_modules = wgcna_path,
+      modules = wgcna_mods, species = sp$key, orgdb = sp$orgdb,
+      orgdb_sqlite = oa(opt, "orgdb_sqlite", NULL), kegg_organism = sp$kegg,
+      id_type = id_type, sets_run = names(sets), universe_mode = universe_mode,
+      run_go = run_go_flag, ont = ont, kegg_mode = kegg_mode, gmt_sets = gmt_tokens,
+      min_gs = min_gs, max_gs = max_gs, pvalue = sig_p, padj = sig_padj, qvalue = sig_q,
+      outdir = outdir, prefix = prefix
+    ),
+    sections = .ora_secs,
+    outputs = .ora_outs,
+    wrapper = "skills/enrichment-analysis/scripts/run_enrich.sh"
+  )
+  note("已记录本步最终版代码：", code_file)
+}
+
 note("耗时：", round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1), " 秒")

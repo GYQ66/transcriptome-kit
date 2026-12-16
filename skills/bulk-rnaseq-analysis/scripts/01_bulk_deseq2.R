@@ -275,6 +275,48 @@ writeLines(c("# source=bulk-rnaseq-analysis", paste0("skill=bulk-rnaseq-analysis
   paste0("sample_file=", normalizePath(opt$sample_file, winslash = "/"))),
   file.path(outdir, paste0(prefix, "_for_enrichment.txt")), useBytes = TRUE)
 
+.tk_sdir <- Sys.getenv("RNASEQ_SKILL_SCRIPTS", "")
+if (!nzchar(.tk_sdir)) {
+  fa <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  .tk_sdir <- if (length(fa)) dirname(sub("^--file=", "", fa[1])) else "."
+}
+.tk_repro <- file.path(.tk_sdir, "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  tk_write_repro_code(
+    out_file = file.path(outdir, paste0(prefix, "_01_deseq2_code.R")),
+    step_title = "Bulk RNA-seq 原始 Counts DESeq2 差异分析与 VST 导出",
+    skill_name = "bulk-rnaseq-analysis",
+    script_name = "01_bulk_deseq2.R",
+    packages = c("DESeq2", "ggplot2", "pheatmap"),
+    params = list(
+      counts = opt$counts, sample_file = opt$sample_file, group_col = opt$group_col,
+      contrast = paste(contrast, collapse = ","), design = paste(deparse(design), collapse = ""),
+      species = species, fdr = fdr, lfc = lfc, outdir = outdir, prefix = prefix,
+      n_samples = nrow(meta), n_up = sum(result$change == "UP"), n_down = sum(result$change == "DOWN")
+    ),
+    sections = list(
+      list(
+        title = "1. 读取最终差异分析结果与 VST 标准化表达矩阵",
+        comments = c("基于原始整数 counts 与确认的实验设计公式完成 DESeq2 负二项回归与 BH 校正"),
+        code = c(
+          "deg_all <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_all.csv')), check.names = FALSE, stringsAsFactors = FALSE)",
+          "deg_sig <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_DEG.csv')), check.names = FALSE, stringsAsFactors = FALSE)",
+          "vst_mat <- as.matrix(utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_vst_expression.csv')), row.names = 1, check.names = FALSE))",
+          "print(table(deg_all$change))"
+        )
+      )
+    ),
+    outputs = paste0(prefix, c("_all.csv", "_DEG.csv", "_vst_expression.csv", "_for_enrichment.txt",
+                               "_PCA.pdf", "_volcano.pdf", "_heatmap.pdf", "_01_deseq2_code.R")),
+    wrapper = "skills/bulk-rnaseq-analysis/scripts/run_rnaseq.sh"
+  )
+}
+
 cat("DESeq2 analysis complete\n")
 cat("Differential results: ", file.path(outdir, paste0(prefix, "_all.csv")), "\n", sep = "")
 cat("Significant genes: ", sum(result$change != "NOT"), " | UP: ", sum(result$change == "UP"),

@@ -936,7 +936,65 @@ cat("差异基因    : 上调 ", n_up, " / 下调 ", n_down, "\n", sep = "")
 cat("绘图风格    : ", STYLE, "\n", sep = "")
 FIG_EXT <- if (STYLE == "nature") "_volcano.pdf/png/svg/tiff" else "_volcano.pdf/png"
 HM_EXT  <- if (STYLE == "nature") "_heatmap.pdf/png/svg/tiff" else "_heatmap.pdf/png"
+.tk_sdir <- Sys.getenv("GEO_SKILL_SCRIPTS", "")
+if (!nzchar(.tk_sdir)) {
+  fa <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  .tk_sdir <- if (length(fa)) dirname(sub("^--file=", "", fa[1])) else "."
+}
+.tk_repro <- file.path(.tk_sdir, "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  tk_write_repro_code(
+    out_file = paste0(PREFIX, "_02_deg_plots_code.R"),
+    step_title = "GEO 芯片 limma 差异表达分析与火山图/热图绘制",
+    skill_name = "geo-microarray-analysis",
+    script_name = "02_deg_plots.R",
+    packages = c("limma", "ggplot2", "pheatmap", "ggrepel"),
+    params = list(
+      expr = OPT$expr, group_file = OPT$group_file, contrast = CONTRAST,
+      p_col = PCOL, p_cutoff = PCUT, logfc_cutoff = LOGCUT,
+      fig_style = STYLE, prefix = PREFIX, n_samples = length(group),
+      n_up = n_up, n_down = n_down
+    ),
+    sections = list(
+      list(
+        title = "1. 读取标准化表达矩阵与样本分组映射表",
+        comments = c("样本分组映射表已落盘至 <prefix>_sample_group_map.csv，保证列顺序与分组严格一致"),
+        code = c(
+          "expr_mat <- as.matrix(utils::read.csv(params$expr, row.names = 1, check.names = FALSE))",
+          "gmap <- utils::read.csv(paste0(params$prefix, '_sample_group_map.csv'), stringsAsFactors = FALSE)",
+          "expr_mat <- expr_mat[, gmap$sample, drop = FALSE]",
+          "group <- factor(make.names(gmap$group))"
+        )
+      ),
+      list(
+        title = "2. 构建 limma 设计矩阵、执行对比检验并标记差异基因",
+        comments = c("按 p_col <= p_cutoff 且 |logFC| >= logfc_cutoff 标记 UP/DOWN/NOT，与 _all.csv / _DEG.csv 口径完全一致"),
+        code = c(
+          "design <- stats::model.matrix(~ 0 + group)",
+          "colnames(design) <- levels(group)",
+          "fit <- limma::lmFit(expr_mat, design)",
+          "cont_matrix <- limma::makeContrasts(contrasts = params$contrast, levels = design)",
+          "fit2 <- limma::eBayes(limma::contrasts.fit(fit, cont_matrix))",
+          "deg_all <- limma::topTable(fit2, number = Inf, adjust.method = 'BH')",
+          "deg_all$change <- ifelse(deg_all[[params$p_col]] <= params$p_cutoff & deg_all$logFC >= params$logfc_cutoff, 'UP',",
+          "                  ifelse(deg_all[[params$p_col]] <= params$p_cutoff & deg_all$logFC <= -params$logfc_cutoff, 'DOWN', 'NOT'))",
+          "print(table(deg_all$change))"
+        )
+      )
+    ),
+    outputs = paste0(PREFIX, c("_all.csv", "_DEG.csv", "_sample_group_map.csv",
+                               "_for_enrichment.txt", "_volcano.pdf", "_heatmap.pdf",
+                               "_02_deg_plots_code.R")),
+    wrapper = "skills/geo-microarray-analysis/scripts/run_geo.sh"
+  )
+}
+
 cat("输出文件    : ", paste0(PREFIX, "_sample_group_map.csv"), ", ",
     paste0(PREFIX, "_all.csv"), ", ", paste0(PREFIX, "_DEG.csv"), ", ",
     paste0(PREFIX, FIG_EXT), ", ", paste0(PREFIX, HM_EXT), ", ",
-    paste0(PREFIX, ".RData"), "\n", sep = "")
+    paste0(PREFIX, ".RData"), ", ", paste0(PREFIX, "_02_deg_plots_code.R"), "\n", sep = "")

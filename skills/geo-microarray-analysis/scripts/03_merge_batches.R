@@ -1336,4 +1336,54 @@ if (!is.null(clinical)) {
 }
 cat("   或者让他直接给一张自己的分组表（两列 样本名,分组;\n")
 cat("   可填 ", OPT$prefix, "_group_template.csv）-> 02 步 --group_file=，\n", sep = "")
+.tk_sdir <- Sys.getenv("GEO_SKILL_SCRIPTS", "")
+if (!nzchar(.tk_sdir)) {
+  fa <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  .tk_sdir <- if (length(fa)) dirname(sub("^--file=", "", fa[1])) else "."
+}
+.tk_repro <- file.path(.tk_sdir, "..", "..", "_lib_repro_code.R")
+if (!file.exists(.tk_repro)) {
+  .tk_sd <- Sys.getenv("TOOLKIT_SKILLS_DIR", "")
+  if (nzchar(.tk_sd)) .tk_repro <- file.path(.tk_sd, "_lib_repro_code.R")
+}
+if (file.exists(.tk_repro)) {
+  source(.tk_repro, encoding = "UTF-8")
+  tk_write_repro_code(
+    out_file = file.path(OPT$dir, paste0(OPT$prefix, "_03_merge_batches_code.R")),
+    step_title = "多 GEO 数据集合并与批次效应矫正（ComBat / Quantile）",
+    skill_name = "geo-microarray-analysis",
+    script_name = "03_merge_batches.R",
+    packages = c("sva", "limma", "ggplot2", "data.table"),
+    params = list(
+      inputs = inputs, names = names(dsets), method = OPT$method,
+      combat_mod = OPT$combat_mod, pre = OPT$pre, group_file = OPT$group_file,
+      n_common_genes = nrow(merged), n_samples = ncol(merged),
+      outdir = OPT$dir, prefix = OPT$prefix
+    ),
+    sections = list(
+      list(
+        title = "1. 读取合并后的批次矫正表达矩阵与样本批次映射表",
+        comments = c("多数据集共同基因交集拼接并按指定方法完成批次矫正，结果已输出至 _merged.csv 与 _batch_map.csv"),
+        code = c(
+          "merged_mat <- as.matrix(utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_merged.csv')), row.names = 1, check.names = FALSE))",
+          "batch_map  <- utils::read.csv(file.path(params$outdir, paste0(params$prefix, '_batch_map.csv')), stringsAsFactors = FALSE)",
+          "stopifnot(nrow(merged_mat) == params$n_common_genes, ncol(merged_mat) == params$n_samples)"
+        )
+      ),
+      list(
+        title = "2. 复核矫正后主成分分布（PCA）",
+        comments = c("检查各批次样本在矫正后的 PCA 空间是否充分混合"),
+        code = c(
+          "pca_res <- stats::prcomp(t(merged_mat), scale. = FALSE)",
+          "print(summary(pca_res)$importance[, 1:min(5, ncol(pca_res$x))])"
+        )
+      )
+    ),
+    outputs = paste0(OPT$prefix, c("_merged.csv", "_batch_map.csv", "_group_template.csv",
+                                   "_pca_before.pdf", "_pca_after.pdf", "_overlap_report.txt",
+                                   "_03_merge_batches_code.R")),
+    wrapper = "skills/geo-microarray-analysis/scripts/run_geo.sh"
+  )
+}
+
 cat("   样本名与矩阵列名一致即可，未覆盖的样本会被 02 步自动剔除。\n")
